@@ -505,3 +505,8 @@ body.verrou>.scanner,body.verrou>.modal-carte{display:flex!important}
 .emp-ajout .actions label{display:flex;align-items:center;gap:6px;font-weight:700}
 .emp-ajout .actions label input{flex:1}
 .cmd-trace{display:grid;gap:2px}
+.emp-retrait{display:grid;gap:6px}
+.emp-retrait summary{font-weight:700;cursor:pointer}
+.line.retrait{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
+.journal-cat summary{font-weight:700;cursor:pointer;margin-top:4px}
+.line.journal{grid-template-columns:28px minmax(0,1fr)}

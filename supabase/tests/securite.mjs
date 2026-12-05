@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 
 const db = new PGlite();
-const migration = ["20261112000000_init.sql", "20261112000100_durcissement.sql", "20261112000200_performance.sql", "20261112000300_administration.sql", "20261112000400_comptes_par_admin.sql", "20261114000000_quincaillerie_fluide.sql", "20261115000000_comptes.sql", "20261115000100_roles.sql", "20261120000000_cartes.sql", "20261121000000_quincaillerie_par_defaut.sql", "20261122000000_console_admin.sql", "20261124000000_suppression_compte.sql", "20261205000000_employes.sql", "20261205000100_employes_produits.sql"].map(f => readFileSync(new URL("../migrations/" + f, import.meta.url), "utf8")).join("\n");
+const migration = ["20261112000000_init.sql", "20261112000100_durcissement.sql", "20261112000200_performance.sql", "20261112000300_administration.sql", "20261112000400_comptes_par_admin.sql", "20261114000000_quincaillerie_fluide.sql", "20261115000000_comptes.sql", "20261115000100_roles.sql", "20261120000000_cartes.sql", "20261121000000_quincaillerie_par_defaut.sql", "20261122000000_console_admin.sql", "20261124000000_suppression_compte.sql", "20261205000000_employes.sql", "20261205000100_employes_produits.sql", "20261205000200_employes_articles.sql"].map(f => readFileSync(new URL("../migrations/" + f, import.meta.url), "utf8")).join("\n");
 let ok = 0, ko = 0;
 const check = (cond, label) => { if (cond) { ok++; console.log("  ✅ " + label); } else { ko++; console.log("  ❌ " + label); } };
 const expectError = async (fn, label, msg) => { try { await fn(); check(false, label + " (aurait dû être refusé)"); } catch (e) { check(!msg || String(e.message).includes(msg), label + " → refusé : " + e.message.split("\n")[0]); } };
@@ -293,6 +293,41 @@ console.log("\nEmployés de la quincaillerie");
   const me = (await as(U.quinc, `select public.mes_employes() as r`)).rows[0].r;
   check(me.length === 1 && me[0].nom === "Moussa" && me[0].actions >= 2, "le propriétaire liste ses employés et leurs actions");
   check((await as(EMP, `select public.mes_employes() as r`)).rows[0].r.length === 0, "un employé ne voit pas la liste des employés");
+}
+console.log("\nEmployés : articles et panneaux du catalogue");
+{
+  const EMP = "88888888-8888-8888-8888-888888888888", EMP2 = "99999999-9999-9999-9999-999999999999";
+  const cat = async () => (await db.query(`select catalogue from public.quincailleries where id = $1`, [q.id])).rows[0].catalogue;
+  const art = (await as(EMP, `select public.employe_ajouter_article('Colle néoprène', 'pot', 3500) as r`)).rows[0].r;
+  check(art.nom === "Colle néoprène" && art.unite === "pot" && art.prix === 3500 && art.ajoute_par === EMP, "l'employé ajoute un article (nom, unité, prix), avec QUI l'a ajouté");
+  check((await cat()).articles.some(a => a.id === art.id), "l'article est dans le catalogue de la quincaillerie");
+  const art2 = (await as(U.quinc, `select public.employe_ajouter_article('Charnière inox', '', 900) as r`)).rows[0].r;
+  check(art2.unite === "pièce", "unité vide → « pièce »");
+  await as(EMP, `select public.employe_supprimer_article($1)`, [art2.id]);
+  check(!(await cat()).articles.some(a => a.id === art2.id), "l'employé supprime un article, même ajouté par le propriétaire");
+  await expectError(() => as(EMP2, `select public.employe_supprimer_article($1)`, [art.id]), "l'employé d'une autre quincaillerie ne supprime rien chez elle", "element_inconnu");
+  check((await cat()).articles.some(a => a.id === art.id), "l'article est toujours là après cette tentative");
+  await expectError(() => as(U.ali, `select public.employe_supprimer_article($1)`, [art.id]), "un menuisier ne supprime pas d'article", "modification_interdite");
+  await expectError(() => as(U.ali, `select public.employe_ajouter_article('Vis', 'boîte', 100)`), "un menuisier n'ajoute pas d'article", "modification_interdite");
+  await expectError(() => as(EMP, `select public.employe_ajouter_article('x', 'pièce', 100)`), "nom d'article trop court refusé", "nom_invalide");
+  await expectError(() => as(EMP, `select public.employe_ajouter_article('Vis', 'pièce', -1)`), "prix d'article négatif refusé", "prix_invalide");
+  await expectError(() => as(EMP, `select public.employe_supprimer_article('art-inconnu')`), "article inconnu refusé", "element_inconnu");
+
+  const p1 = (await as(EMP, `select public.employe_ajouter_panneau('MDF laqué', 18, 30000) as r`)).rows[0].r;
+  await as(EMP, `select public.employe_supprimer_panneau($1)`, [p1.id]);
+  check(!(await cat()).panneaux.some(p => p.id === p1.id), "l'employé supprime un panneau");
+  await db.exec(`update public.quincailleries set catalogue = jsonb_set(catalogue, '{panneaux}', '[{"id":"m18","nom":"Mélaminé","ep":18,"prix":22000},{"id":"cp5","nom":"Contreplaqué","ep":5,"prix":9000,"dos":true}]') where id = '${q.id}'`);
+  await expectError(() => as(EMP, `select public.employe_supprimer_panneau('cp5')`), "le contreplaqué des dos ne se supprime pas", "panneau_dos");
+  await expectError(() => as(EMP, `select public.employe_supprimer_panneau('m18')`), "le dernier panneau du caisson ne se supprime pas", "dernier_panneau");
+  check((await cat()).panneaux.length === 2, "les deux panneaux restent");
+  check(JSON.stringify((await cat()).panneaux.map(p => p.prix)) === "[22000,9000]", "aucun prix existant n'a changé");
+
+  const j = (await as(U.quinc, `select public.journal_catalogue() as r`)).rows[0].r;
+  check(j.length >= 5 && j.some(x => x.action === "suppression_article" && x.nom === "Moussa" && x.element.nom === "Charnière inox"), "le propriétaire voit qui a supprimé quoi (journal)");
+  check((await as(EMP, `select public.journal_catalogue() as r`)).rows[0].r.length === 0, "un employé ne lit pas le journal");
+  check((await as(EMP, `select id from public.catalogue_journal`)).rows.length === 0, "un employé ne lit pas la table du journal directement");
+  await expectError(() => as(EMP, `insert into public.catalogue_journal (quincaillerie_id, par, action, element) values ($1, $2, 'ajout_article', '{}')`, [q.id, EMP]), "personne n'écrit dans le journal à la main", "permission denied");
+  check((await as(EMP, `update public.quincailleries set catalogue = '{}' where id = $1 returning id`, [q.id])).rows.length === 0, "l'employé ne modifie toujours pas les prix directement");
 }
 console.log(`\nRésultat : ${ok} réussis, ${ko} échoués`);
 process.exit(ko ? 1 : 0);

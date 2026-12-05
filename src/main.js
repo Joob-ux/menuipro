@@ -750,20 +750,45 @@ function renderCatalogue(){
   $("v-catalogue").querySelectorAll(".emp-ajout").forEach(n=>n.remove());
   if(estEmploye()&&ME.quinc)$("roBanner").after(panneauAjoutEmploye());
 }
-// Employé : ajouter un nouveau panneau au catalogue de la quincaillerie (les prix existants restent intouchables).
+// Employé : ajouter un panneau ou un article au catalogue, ou en retirer (les prix existants restent intouchables).
 function panneauAjoutEmploye(){
-  const nom=el("input",{type:"text",maxlength:"60",placeholder:"Nom (ex. Mélaminé chêne)","aria-label":"Nom du produit"});
-  const ep=el("input",{type:"number",min:"1",max:"100",step:"1",inputmode:"numeric",style:"width:5em","aria-label":"Épaisseur (mm)"});ep.value=18;
-  const prix=el("input",{type:"number",min:"0",step:"500",inputmode:"numeric","aria-label":"Prix de la feuille (F)"});
-  const st=el("p",{class:"status",role:"status"}),go=el("button",{type:"button",class:"btn primary"},"➕ Ajouter au catalogue");
+  let type="article";
+  const st=el("p",{class:"status",role:"status"});
+  const champs=el("div",{class:"actions"});
+  const nom=el("input",{type:"text",maxlength:"60","aria-label":"Nom du produit"});
+  const ep=el("input",{type:"number",min:"1",max:"100",step:"1",inputmode:"numeric","aria-label":"Épaisseur (mm)"});ep.value=18;
+  const unite=el("input",{type:"text",maxlength:"20",placeholder:"pièce, mètre, boîte…","aria-label":"Vendu par"});
+  const prix=el("input",{type:"number",min:"0",step:"100",inputmode:"numeric","aria-label":"Prix (F)"});
+  const choix=el("div",{class:"seg"});
+  const dessinerChamps=()=>{
+    choix.replaceChildren(...[["article","🛍️ Article"],["panneau","🟫 Panneau"]].map(([k,l])=>el("button",{type:"button","aria-pressed":String(type===k),onclick:()=>{type=k;st.textContent="";dessinerChamps()}},l)));
+    nom.placeholder=type==="panneau"?"Nom (ex. Mélaminé chêne)":"Nom (ex. Colle néoprène)";
+    champs.replaceChildren(nom,type==="panneau"?el("label",{},"Ép. ",ep," mm"):el("label",{},"Vendu par ",unite),el("label",{},prix," F"));
+  };
+  dessinerChamps();
+  const go=el("button",{type:"button",class:"btn primary"},"➕ Ajouter au catalogue");
   go.onclick=async()=>{st.className="status";
-    if(nom.value.trim().length<2||!+ep.value||prix.value===""){st.className="status err";st.textContent="Remplissez le nom, l'épaisseur et le prix.";return}
+    if(nom.value.trim().length<2||prix.value===""||(type==="panneau"&&!+ep.value)){st.className="status err";st.textContent="Remplissez le nom"+(type==="panneau"?", l'épaisseur":"")+" et le prix.";return}
     go.disabled=true;
-    try{const r=await cloud.ajouterPanneau(nom.value.trim(),Math.round(+ep.value),Math.round(+prix.value));
-      CAT.panneaux.push({id:r.id,nom:r.nom,ep:r.ep,prix:r.prix});saveCatLocal();renderCatalogue();toast("✅ « "+r.nom+" » ajouté au catalogue.")}
-    catch(e){st.className="status err";st.textContent=cloud.message(e);go.disabled=false}};
-  return el("section",{class:"panel emp-ajout"},el("h2",{},"➕ Ajouter un produit"),el("p",{class:"note"},"Le produit est ajouté au catalogue de "+ME.quinc.nom+". Vous ne pouvez pas modifier les prix existants."),
-    el("div",{class:"actions"},nom,el("label",{},"Ép. ",ep," mm"),el("label",{},prix," F")),go,st);
+    try{
+      if(type==="panneau"){const r=await cloud.ajouterPanneau(nom.value.trim(),Math.round(+ep.value),Math.round(+prix.value));const i=CAT.panneaux.findIndex(x=>x.dos);CAT.panneaux.splice(i<0?CAT.panneaux.length:i,0,{id:r.id,nom:r.nom,ep:r.ep,prix:r.prix});toast("✅ « "+r.nom+" » ajouté aux panneaux.")}
+      else{const r=await cloud.ajouterArticle(nom.value.trim(),unite.value.trim(),Math.round(+prix.value));CAT.articles.push({id:r.id,e:r.e||"🛍️",nom:r.nom,unite:r.unite,prix:r.prix});toast("✅ « "+r.nom+" » ajouté aux articles.")}
+      saveCatLocal();renderCatalogue();
+    }catch(e){st.className="status err";st.textContent=cloud.message(e);go.disabled=false}};
+  // Retirer : deux touches pour éviter une erreur ; le propriétaire voit qui a retiré quoi.
+  const ligneRetrait=(texte,retirer)=>{let armed=false;const b=el("button",{type:"button",class:"btn mini"},"🗑️ Retirer");
+    b.onclick=async()=>{if(!armed){armed=true;b.textContent="Touchez encore";return}b.disabled=true;try{await retirer();saveCatLocal();renderCatalogue();toast("🗑️ Retiré du catalogue")}catch(e){toast(cloud.message(e),true);b.disabled=false}};
+    return el("div",{class:"line retrait"},el("div",{},texte),b)};
+  // Le dernier panneau du caisson reste toujours (la base le refuse aussi).
+  const caissons=CAT.panneaux.filter(p=>!p.dos);
+  const pans=(caissons.length>1?caissons:[]).map(p=>ligneRetrait("🟫 "+p.nom+" "+p.ep+" mm · "+fmt(+p.prix||0)+" F",async()=>{await cloud.supprimerPanneau(p.id);CAT.panneaux=CAT.panneaux.filter(x=>x.id!==p.id)}));
+  const arts=CAT.articles.filter(a=>a.nom).map(a=>ligneRetrait((a.e||"🛍️")+" "+a.nom+" · "+fmt(+a.prix||0)+" F / "+(a.unite||"pièce"),async()=>{await cloud.supprimerArticle(a.id);CAT.articles=CAT.articles.filter(x=>x.id!==a.id)}));
+  return el("section",{class:"panel emp-ajout"},
+    el("h2",{},"➕ Ajouter un produit"),el("p",{class:"note"},"Ajouté au catalogue de "+ME.quinc.nom+". Vous ne pouvez pas modifier les prix existants."),
+    choix,champs,go,st,
+    el("details",{class:"emp-retrait"},el("summary",{},"🗑️ Retirer un produit du catalogue ("+(pans.length+arts.length)+")"),
+      el("p",{class:"note"},"Le contreplaqué des dos et le dernier panneau ne peuvent pas être retirés. Le propriétaire voit chaque retrait."),
+      ...(arts.length?[el("div",{class:"label"},"Articles"),...arts]:[]),...(pans.length?[el("div",{class:"label"},"Panneaux"),...pans]:[])));
 }
 [["bNom","nom"],["bWa","wa"],["bCom","commune"]].forEach(([id,k])=>$(id).addEventListener("input",e=>{CAT.boutique[k]=e.target.value;saveCat()}));
 $("addArt").onclick=()=>{CAT.articles.push({id:"art"+Date.now().toString(36),e:"🛍️",nom:"",unite:"pièce",prix:0});saveCat();renderCatalogue();const t=$("persoTable").querySelectorAll("input[type=text]");if(t.length)t[t.length-1].focus()};
@@ -1840,6 +1865,22 @@ function traceCommande(c){
   return el("div",{class:"note cmd-trace"},"👤 Traité par "+(t.nom||"—")+(t.telephone?" · 📱 "+telLisible(t.telephone):"")+(t.role==="quincaillerie"?" (propriétaire)":"")+(c.traite_le?" · "+quand(c.traite_le):""),det);
 }
 
+/* ----- Journal du catalogue : ajouts et retraits faits par les employés (propriétaire) ----- */
+const ACTIONS_CAT={ajout_panneau:["➕","Panneau ajouté"],suppression_panneau:["🗑️","Panneau retiré"],ajout_article:["➕","Article ajouté"],suppression_article:["🗑️","Article retiré"]};
+function journalCatalogue(){
+  const corps=el("div",{class:"lines"},el("p",{class:"note"},"⏳ Chargement…"));
+  const d=el("details",{class:"journal-cat"},el("summary",{},"🕘 Changements du catalogue"),corps);
+  d.addEventListener("toggle",()=>{if(!d.open||d.dataset.charge)return;d.dataset.charge="1";
+    cloud.journalCatalogue().then(rows=>{
+      if(!rows.length){corps.replaceChildren(el("p",{class:"note"},"Aucun ajout ni retrait pour l'instant."));return}
+      corps.replaceChildren(...rows.map(x=>{const a=ACTIONS_CAT[x.action]||["•",x.action],e=x.element||{};
+        return el("div",{class:"line journal"},el("span",{class:"e","aria-hidden":"true"},a[0]),
+          el("div",{},el("b",{},a[1]+" : "+(e.nom||"?")+(e.ep?" "+e.ep+" mm":"")+(e.prix!=null?" · "+fmt(+e.prix||0)+" F":"")),
+            el("span",{},(x.nom||"Compte supprimé")+(x.telephone?" · 📱 "+telLisible(x.telephone):"")+" · "+new Date(x.le).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))))}));
+    }).catch(e=>corps.replaceChildren(el("p",{class:"status err"},cloud.message(e))));});
+  return d;
+}
+
 /* ----- Quincaillerie : ses employés (propriétaire seulement) ----- */
 function panneauMesEmployes(q){
   const liste=el("div",{class:"lines"},el("p",{class:"note"},"⏳ Chargement…"));
@@ -1850,7 +1891,7 @@ function panneauMesEmployes(q){
   const ajout=el("button",{type:"button",class:"btn primary"},"➕ Ajouter l'employé");
   const sec=el("section",{class:"panel"},el("h2",{},"👥 Mes employés"),
     el("p",{class:"note"},"Chaque employé se connecte avec SON numéro et SON code PIN, sur le compte de "+q.nom+". Il traite les commandes ; vous voyez qui a fait quoi. Il ne peut pas changer vos prix."),
-    liste,el("div",{class:"form"},nom,tel,pin,ajout,st));
+    liste,el("div",{class:"form"},nom,tel,pin,ajout,st),journalCatalogue());
   const charger=()=>cloud.mesEmployes().then(rows=>{
     sec.querySelector("h2").textContent="👥 Mes employés ("+rows.length+")";
     if(!rows.length){liste.replaceChildren(el("p",{class:"note"},"Aucun employé pour l'instant."));return}

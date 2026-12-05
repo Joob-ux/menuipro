@@ -28,7 +28,11 @@ const MESSAGES = {
   "nom_invalide": "Nom du produit : 2 à 60 caractères.",
   "epaisseur_invalide": "Épaisseur invalide (1 à 100 mm).",
   "prix_invalide": "Prix invalide.",
-  "catalogue_plein": "Catalogue plein (60 panneaux maximum).",
+  "catalogue_plein": "Catalogue plein (60 panneaux ou 200 articles au maximum).",
+  "element_inconnu": "Ce produit n'est plus dans le catalogue.",
+  "panneau_dos": "Le contreplaqué des dos ne peut pas être retiré : il sert aux calculs.",
+  "dernier_panneau": "Il faut garder au moins un panneau pour les caissons.",
+  "unite_invalide": "Unité trop longue (20 caractères au maximum).",
   "quincaillerie_inconnue": "Quincaillerie introuvable.",
   "nom_quincaillerie_manquant": "Entrez le nom de la quincaillerie."
 };
@@ -124,6 +128,11 @@ export const adminSupprimer = user => appelAdmin({ action: "supprimer", user });
 /* Employés de la quincaillerie (gérés par le propriétaire) : même quincaillerie, numéro et code PIN propres */
 // Employé (ou propriétaire) : ajoute un panneau au catalogue, sans toucher aux prix existants.
 export async function ajouterPanneau(nom, ep, prix) { return ok(await sb.rpc("employe_ajouter_panneau", { p_nom: nom, p_ep: ep, p_prix: prix })); }
+export async function ajouterArticle(nom, unite, prix) { return ok(await sb.rpc("employe_ajouter_article", { p_nom: nom, p_unite: unite, p_prix: prix })); }
+export async function supprimerArticle(id) { return ok(await sb.rpc("employe_supprimer_article", { p_id: id })); }
+export async function supprimerPanneau(id) { return ok(await sb.rpc("employe_supprimer_panneau", { p_id: id })); }
+// Propriétaire : qui a ajouté ou retiré quoi dans le catalogue.
+export async function journalCatalogue() { return ok(await sb.rpc("journal_catalogue")) || []; }
 export async function mesEmployes() { return ok(await sb.rpc("mes_employes")) || []; }
 export const creerEmploye = (nom, telephone, pin) => appelAdmin({ action: "creer_employe", nom, telephone, pin });
 export const pinEmploye = (user, pin) => appelAdmin({ action: "pin_employe", user, pin });
