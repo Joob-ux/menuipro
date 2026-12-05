@@ -324,7 +324,7 @@ try{const c=JSON.parse(localStorage.getItem("menuipro-catalogue")||"null");if(c&
 try{const a=JSON.parse(localStorage.getItem("menuipro-atelier")||"null");if(a)AT={...AT,...a}}catch(e){}
 let ME=null; // compte connecté : {user, profil, quinc}
 const saveCatLocal=()=>{try{localStorage.setItem("menuipro-catalogue",JSON.stringify(CAT))}catch(e){}};
-const saveCat=()=>{if(cloud.actif&&ME&&!estQuinc()&&!CAT.exemple)return;saveCatLocal();pousserCatalogue()}; // un menuisier ne garde pas de prix modifiés
+const saveCat=()=>{if(cloud.actif&&ME&&!estProprio()&&!CAT.exemple)return;saveCatLocal();pousserCatalogue()}; // un menuisier ne garde pas de prix modifiés
 const saveAt=()=>{try{localStorage.setItem("menuipro-atelier",JSON.stringify(AT))}catch(e){}pousserAtelier()};
 const artPrice=k=>prixAccessoire(CAT,k);
 // Nom affiché : celui de l'article de la quincaillerie s'il est lié (ex. « Charnière Blum 110° »).
@@ -746,7 +746,24 @@ function renderCatalogue(){
   $("v-catalogue").querySelectorAll("#fillEx,#resetCat,#addPan,#addArt").forEach(x=>{x.hidden=ro});
   if(ro)$("calcManque").hidden=true;
   $("v-catalogue").querySelectorAll("select").forEach(x=>{x.disabled=ro});
-  $("ownBanner").hidden=!(estQuinc()&&ME.quinc);
+  $("ownBanner").hidden=!(estProprio()&&ME.quinc);
+  $("v-catalogue").querySelectorAll(".emp-ajout").forEach(n=>n.remove());
+  if(estEmploye()&&ME.quinc)$("roBanner").after(panneauAjoutEmploye());
+}
+// Employé : ajouter un nouveau panneau au catalogue de la quincaillerie (les prix existants restent intouchables).
+function panneauAjoutEmploye(){
+  const nom=el("input",{type:"text",maxlength:"60",placeholder:"Nom (ex. Mélaminé chêne)","aria-label":"Nom du produit"});
+  const ep=el("input",{type:"number",min:"1",max:"100",step:"1",inputmode:"numeric",style:"width:5em","aria-label":"Épaisseur (mm)"});ep.value=18;
+  const prix=el("input",{type:"number",min:"0",step:"500",inputmode:"numeric","aria-label":"Prix de la feuille (F)"});
+  const st=el("p",{class:"status",role:"status"}),go=el("button",{type:"button",class:"btn primary"},"➕ Ajouter au catalogue");
+  go.onclick=async()=>{st.className="status";
+    if(nom.value.trim().length<2||!+ep.value||prix.value===""){st.className="status err";st.textContent="Remplissez le nom, l'épaisseur et le prix.";return}
+    go.disabled=true;
+    try{const r=await cloud.ajouterPanneau(nom.value.trim(),Math.round(+ep.value),Math.round(+prix.value));
+      CAT.panneaux.push({id:r.id,nom:r.nom,ep:r.ep,prix:r.prix});saveCatLocal();renderCatalogue();toast("✅ « "+r.nom+" » ajouté au catalogue.")}
+    catch(e){st.className="status err";st.textContent=cloud.message(e);go.disabled=false}};
+  return el("section",{class:"panel emp-ajout"},el("h2",{},"➕ Ajouter un produit"),el("p",{class:"note"},"Le produit est ajouté au catalogue de "+ME.quinc.nom+". Vous ne pouvez pas modifier les prix existants."),
+    el("div",{class:"actions"},nom,el("label",{},"Ép. ",ep," mm"),el("label",{},prix," F")),go,st);
 }
 [["bNom","nom"],["bWa","wa"],["bCom","commune"]].forEach(([id,k])=>$(id).addEventListener("input",e=>{CAT.boutique[k]=e.target.value;saveCat()}));
 $("addArt").onclick=()=>{CAT.articles.push({id:"art"+Date.now().toString(36),e:"🛍️",nom:"",unite:"pièce",prix:0});saveCat();renderCatalogue();const t=$("persoTable").querySelectorAll("input[type=text]");if(t.length)t[t.length-1].focus()};
@@ -1430,11 +1447,12 @@ function carteCommandeRecue(c){
   const dessiner=()=>{
     const s=STAT_CMD[c.statut]||STAT_CMD.envoyee,tel=c.profils&&c.profils.telephone;
     const who=c.profils?(c.profils.nom||"Menuisier")+(tel?" · 📱 "+telLisible(tel):""):"Menuisier";
-    const statuts=el("div",{class:"seg"},...STAT_FLUX.map(k=>el("button",{type:"button","aria-pressed":String(c.statut===k),onclick:async()=>{try{await cloud.changerStatut(c.id,k);c.statut=k;dessiner()}catch(e){toast(cloud.message(e),true)}}},STAT_CMD[k][0]+" "+STAT_CMD[k][1])));
+    const statuts=el("div",{class:"seg"},...STAT_FLUX.map(k=>el("button",{type:"button","aria-pressed":String(c.statut===k),onclick:async()=>{try{await cloud.changerStatut(c.id,k);c.statut=k;c.traite_par={nom:ME.profil.nom,telephone:ME.profil.telephone,role:ME.profil.role};c.traite_le=new Date().toISOString();dessiner()}catch(e){toast(cloud.message(e),true)}}},STAT_CMD[k][0]+" "+STAT_CMD[k][1])));
     carte.replaceChildren(
       el("div",{class:"cmd-top"},el("span",{class:"e","aria-hidden":"true"},s[0]),el("div",{},el("b",{},c.meuble),el("div",{class:"note"},who+" · "+new Date(c.created_at).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}))),el("span",{class:"chip "+c.statut},s[1])),
       ligneArticles(c),
       resumeReponse(c),
+      traceCommande(c),
       el("div",{class:"actions"},
         el("button",{type:"button",class:c.reponse?"btn":"btn primary",onclick:()=>formReponse(c,carte,dessiner)},c.reponse?"✏️ Modifier la réponse":"✍️ Répondre"),
         tel&&c.reponse?el("a",{class:"btn",href:"https://wa.me/"+waDigits(tel)+"?text="+encodeURIComponent(texteReponse(c,c.reponse,ME.quinc&&ME.quinc.nom)),target:"_blank",rel:"noopener"},"📲 Prévenir sur WhatsApp"):null),
@@ -1750,7 +1768,7 @@ function panneauMaCarte(p){
 }
 /* ----- Mon compte : nom, code PIN, déconnexion (tous les rôles) ----- */
 function panneauMonCompte(p){
-  const role=estAdmin()?"Administrateur":estQuinc()?"Quincaillerie":"Menuisier";
+  const role=estAdmin()?"Administrateur":estEmploye()?"Employé · "+((ME.quinc&&ME.quinc.nom)||"Quincaillerie"):estQuinc()?"Quincaillerie":"Menuisier";
   const zone=el("div",{class:"mon-compte-form"}),st=el("p",{class:"status",role:"status"});
   let armedOut=false;const out=el("button",{type:"button",class:"btn"},"🚪 Se déconnecter");
   out.onclick=async()=>{if(!armedOut){armedOut=true;out.textContent="Touchez encore pour vous déconnecter";return}out.disabled=true;out.textContent="⏳ Déconnexion…";await quitterCompte()};
@@ -1812,6 +1830,52 @@ function bandeauAbonnement(q){
   return e.niveau==="bloque"?el("div",{class:"banner banner-fort"},"⚠️ "+q.nom+" ne reçoit pas de commandes en ce moment. Vous pouvez toujours lui écrire sur WhatsApp."):null;
 }
 
+/* ----- Traçabilité : qui a traité la commande ----- */
+function traceCommande(c){
+  const t=c.traite_par;if(!t)return null;
+  const h=Array.isArray(c.historique)?c.historique:[];
+  const quand=d=>new Date(d).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"});
+  const det=h.length>1?el("details",{class:"note"},el("summary",{},"🕘 Historique ("+h.length+")"),
+    ...h.map(x=>el("div",{},(STAT_CMD[x.statut]||["•",""])[0]+" "+(x.reponse?"Réponse · ":"")+(STAT_CMD[x.statut]||["",x.statut])[1]+" — "+(x.nom||"Compte supprimé")+(x.telephone?" ("+telLisible(x.telephone)+")":"")+" · "+quand(x.le)))):null;
+  return el("div",{class:"note cmd-trace"},"👤 Traité par "+(t.nom||"—")+(t.telephone?" · 📱 "+telLisible(t.telephone):"")+(t.role==="quincaillerie"?" (propriétaire)":"")+(c.traite_le?" · "+quand(c.traite_le):""),det);
+}
+
+/* ----- Quincaillerie : ses employés (propriétaire seulement) ----- */
+function panneauMesEmployes(q){
+  const liste=el("div",{class:"lines"},el("p",{class:"note"},"⏳ Chargement…"));
+  const nom=el("input",{type:"text",placeholder:"Nom de l'employé",maxlength:"80","aria-label":"Nom de l'employé"});
+  const tel=el("input",{type:"tel",inputmode:"numeric",placeholder:"Téléphone (77 123 45 67)","aria-label":"Téléphone de l'employé"});
+  const pin=el("input",{type:"text",inputmode:"numeric",maxlength:"6",placeholder:"Code PIN (6 chiffres)","aria-label":"Code PIN de l'employé"});
+  const st=el("p",{class:"status",role:"status"});
+  const ajout=el("button",{type:"button",class:"btn primary"},"➕ Ajouter l'employé");
+  const sec=el("section",{class:"panel"},el("h2",{},"👥 Mes employés"),
+    el("p",{class:"note"},"Chaque employé se connecte avec SON numéro et SON code PIN, sur le compte de "+q.nom+". Il traite les commandes ; vous voyez qui a fait quoi. Il ne peut pas changer vos prix."),
+    liste,el("div",{class:"form"},nom,tel,pin,ajout,st));
+  const charger=()=>cloud.mesEmployes().then(rows=>{
+    sec.querySelector("h2").textContent="👥 Mes employés ("+rows.length+")";
+    if(!rows.length){liste.replaceChildren(el("p",{class:"note"},"Aucun employé pour l'instant."));return}
+    liste.replaceChildren(...rows.map(m=>{
+      const act=async(f,okMsg)=>{try{await f();toast(okMsg);charger()}catch(e){toast(e.message,true)}};
+      const bPin=el("button",{type:"button",class:"btn mini",title:"Nouveau code PIN"},"🔑");
+      bPin.onclick=()=>{const v=prompt("Nouveau code PIN (6 chiffres) pour "+(m.nom||"l'employé"));if(v)act(()=>cloud.pinEmploye(m.id,v.trim()),"✅ Code PIN changé : "+v.trim())};
+      const bBlo=el("button",{type:"button",class:"btn mini"},m.bloque?"✅ Débloquer":"⛔ Bloquer");
+      bBlo.onclick=()=>act(()=>cloud.bloquerEmploye(m.id,!m.bloque),m.bloque?"✅ Employé débloqué":"⛔ Employé bloqué");
+      let armed=false;const bSup=el("button",{type:"button",class:"btn mini"},"🗑️");
+      bSup.onclick=()=>{if(!armed){armed=true;bSup.textContent="Touchez encore";return}act(()=>cloud.supprimerEmploye(m.id),"🗑️ Employé supprimé")};
+      return el("div",{class:"line menuisier"},el("span",{class:"e","aria-hidden":"true"},m.bloque?"⛔":"👤"),
+        el("div",{},el("b",{},m.nom||"Employé"),el("span",{},"📱 "+telLisible(m.telephone)+" · "+(m.actions||0)+" action(s)"+(m.derniere_action?" · dernière le "+new Date(m.derniere_action).toLocaleDateString("fr-FR"):""))),
+        el("div",{class:"acts"},bPin,bBlo,bSup));
+    }));
+  }).catch(e=>liste.replaceChildren(el("p",{class:"status err"},cloud.message(e))));
+  ajout.onclick=async()=>{
+    ajout.disabled=true;st.className="status";st.textContent="⏳ Création…";
+    try{const r=await cloud.creerEmploye(nom.value,tel.value,pin.value.trim());st.className="status ok";st.textContent="✅ Compte créé : "+telLisible(r.telephone)+" · code PIN "+pin.value.trim()+". Donnez-lui ces deux informations.";nom.value=tel.value=pin.value="";charger()}
+    catch(e){st.className="status err";st.textContent=e.message}finally{ajout.disabled=false}
+  };
+  charger();
+  return sec;
+}
+
 /* ----- Quincaillerie : ses menuisiers ----- */
 function panneauMesMenuisiers(q){
   const liste=el("div",{class:"lines"},el("p",{class:"note"},"⏳ Chargement…"));
@@ -1821,11 +1885,11 @@ function panneauMesMenuisiers(q){
     if(!rows.length){liste.replaceChildren(el("p",{class:"note"},"Aucun menuisier pour l'instant. Envoyez-leur votre lien d'invitation."));return}
     liste.replaceChildren(...rows.map(m=>{
       const wa=waDigits(m.telephone);let armed=false;
-      const ret=el("button",{type:"button",class:"btn mini"},"Retirer");
-      ret.onclick=async()=>{if(!armed){armed=true;ret.textContent="Touchez encore pour retirer";return}try{await cloud.retirerMenuisier(m.id);toast("✅ "+(m.nom||"Menuisier")+" n'est plus rattaché à votre quincaillerie");renderCompte()}catch(e){toast(cloud.message(e),true)}};
+      const ret=estProprio()?el("button",{type:"button",class:"btn mini"},"Retirer"):null;
+      if(ret)ret.onclick=async()=>{if(!armed){armed=true;ret.textContent="Touchez encore pour retirer";return}try{await cloud.retirerMenuisier(m.id);toast("✅ "+(m.nom||"Menuisier")+" n'est plus rattaché à votre quincaillerie");renderCompte()}catch(e){toast(cloud.message(e),true)}};
       return el("div",{class:"line menuisier"},el("span",{class:"e","aria-hidden":"true"},"🪚"),
         el("div",{},el("b",{},m.nom||"Menuisier"),el("span",{},"📱 "+telLisible(m.telephone)+" · depuis le "+new Date(m.created_at).toLocaleDateString("fr-FR"))),
-        el("div",{class:"acts"},el("button",{type:"button",class:"btn mini",title:"Nouvelle carte MenuiPro",onclick:()=>refaireCarte(m.id,{nom:m.nom,role:"menuisier",tel:m.telephone})},"🪪 Carte"),wa?el("a",{class:"btn mini",href:"https://wa.me/"+wa,target:"_blank",rel:"noopener"},"📲"):null,ret));
+        el("div",{class:"acts"},estProprio()?el("button",{type:"button",class:"btn mini",title:"Nouvelle carte MenuiPro",onclick:()=>refaireCarte(m.id,{nom:m.nom,role:"menuisier",tel:m.telephone})},"🪪 Carte"):null,wa?el("a",{class:"btn mini",href:"https://wa.me/"+wa,target:"_blank",rel:"noopener"},"📲"):null,ret));
     }));
   }).catch(e=>liste.replaceChildren(el("p",{class:"status err"},cloud.message(e))));
   return sec;
@@ -1865,16 +1929,19 @@ compute(true);
 let lastKey="";setInterval(()=>{const c=cfg();const k=st.id+c.L+c.H+c.P;if(k!==lastKey){if(lastKey&&has3D)fitCamera();lastKey=k}},800);
 
 /* ===================== COMPTE ET SYNCHRONISATION ===================== */
-function estQuinc(){return !!(ME&&ME.profil&&ME.profil.role==="quincaillerie")}
+// Quincaillerie = propriétaire ou employé (même quincaillerie) ; seul le propriétaire gère prix, employés et menuisiers.
+function estQuinc(){return !!(ME&&ME.profil&&["quincaillerie","employe"].includes(ME.profil.role))}
+function estProprio(){return !!(ME&&ME.profil&&ME.profil.role==="quincaillerie")}
+function estEmploye(){return !!(ME&&ME.profil&&ME.profil.role==="employe")}
 function estAdmin(){return !!(ME&&ME.profil&&ME.profil.role==="admin")}
-function lectureSeule(){return !!(ME&&ME.quinc&&!estQuinc())}
+function lectureSeule(){return !!(ME&&ME.quinc&&!estProprio())}
 // Seule une quincaillerie modifie des prix ; sans connexion en ligne, l'appli locale reste libre.
-function peutModifierPrix(){return !cloud.actif||estQuinc()}
+function peutModifierPrix(){return !cloud.actif||estProprio()}
 let toastT=null;
 function toast(msg,err){const t=$("toast");t.textContent=msg;t.className="toast"+(err?" err":"");t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,3500)}
 let tCat=null,tAt=null;
 function pousserCatalogue(){
-  if(!cloud.actif||!estQuinc()||!ME.quinc)return;
+  if(!cloud.actif||!estProprio()||!ME.quinc)return;
   clearTimeout(tCat);tCat=setTimeout(async()=>{
     try{await cloud.sauverQuincaillerie(ME.quinc.id,{catalogue:{panneaux:CAT.panneaux,sections:CAT.sections,articles:CAT.articles,prix:CAT.prix,exemple:CAT.exemple},nom:(CAT.boutique.nom||ME.quinc.nom).slice(0,80),whatsapp:CAT.boutique.wa||null,commune:CAT.boutique.commune||null});
       ME.quinc.nom=CAT.boutique.nom||ME.quinc.nom;toast("✅ Prix enregistrés pour tous vos menuisiers")}
@@ -1899,9 +1966,9 @@ function appliquerCompte(){
   if(q){
     const c=q.catalogue||{};
     if(c.panneaux&&c.panneaux.length){CAT.panneaux=c.panneaux;CAT.prix=c.prix||{};CAT.exemple=!!c.exemple;if(c.sections&&c.sections.length)CAT.sections=c.sections;CAT.articles=Array.isArray(c.articles)?c.articles:[];if(normaliserArticles(CAT)&&estQuinc())pousserCatalogue()}
-    else if(estQuinc())pousserCatalogue();
+    else if(estProprio())pousserCatalogue();
     CAT.boutique={nom:q.nom||"",wa:q.whatsapp||"",commune:q.commune||""};saveCatLocal();
-    if(estQuinc()&&!(c.panneaux&&c.panneaux.length))pousserCatalogue();
+    if(estProprio()&&!(c.panneaux&&c.panneaux.length))pousserCatalogue();
   }
   const a=ME.profil&&ME.profil.atelier;
   if(a&&Object.keys(a).length){AT={...AT,...a};if(a.kerf)st.kerf=a.kerf;try{localStorage.setItem("menuipro-atelier",JSON.stringify(AT))}catch(e){}}
@@ -1972,7 +2039,8 @@ async function renderCompteBase(){
     const list=el("div",{class:"cmds"},el("p",{class:"note"},"⏳ Chargement des commandes…"));
     parts.push(el("section",{class:"panel"},el("h2",{},"📥 Commandes reçues"),list),panneauMesMenuisiers(q));
     parts.push(el("section",{class:"panel"},el("h2",{},"🏪 "+q.nom),q.abonnement_jusqu?el("p",{class:"note"},(new Date(q.abonnement_jusqu+"T23:59:59")>=new Date()?"Abonnement valable jusqu'au ":"Abonnement terminé le ")+new Date(q.abonnement_jusqu).toLocaleDateString("fr-FR")):null,el("p",{},"Code à donner à vos menuisiers :"),el("div",{class:"bigprice",style:"letter-spacing:.15em"},q.code),el("div",{class:"actions"},copy,el("a",{class:"btn",href:"#catalogue"},"🏷️ Gérer mes prix")),el("p",{class:"note"},"Chaque menuisier qui entre ce code reçoit vos prix et peut vous envoyer ses commandes.")));
-    parts.push(panneauInviter(q),moi);
+    if(estProprio())parts.push(panneauInviter(q),panneauMesEmployes(q));
+    parts.push(moi);
     box.replaceChildren(...parts);
     try{
       afficherCommandesRecues(await cloud.commandesRecues(q.id),list);

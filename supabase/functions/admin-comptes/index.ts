@@ -2,7 +2,9 @@
 //   « creer » : crée un compte (quincaillerie, menuisier ou administrateur) et sa carte QR ; code PIN facultatif
 //   « pin »   : remplace le code PIN d'un compte existant
 //   « bloquer » / « debloquer » / « supprimer » : agit sur un compte (jamais un administrateur)
-// La clé de service reste sur le serveur ; l'appelant doit être connecté avec un compte « admin ».
+//   « *_employe » : le propriétaire d'une quincaillerie crée et gère ses employés (même quincaillerie, numéro propre)
+// La clé de service reste sur le serveur ; l'appelant doit être connecté avec un compte « admin »
+// (ou être le propriétaire de la quincaillerie pour les actions « *_employe »).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -31,11 +33,53 @@ Deno.serve(async (req) => {
   const jeton = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const { data: qui, error: errQui } = await service.auth.getUser(jeton);
   if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
-  const { data: profil } = await service.from("profils").select("role").eq("id", qui.user.id).maybeSingle();
-  if (profil?.role !== "admin") return json({ erreur: "reserve_admin" }, 403);
+  const { data: profil } = await service.from("profils").select("role,quincaillerie_id").eq("id", qui.user.id).maybeSingle();
 
   let corps: Record<string, unknown>;
   try { corps = await req.json(); } catch { return json({ erreur: "requete_invalide" }, 400); }
+
+  // 1 bis. Le propriétaire d'une quincaillerie gère SES employés (même quincaillerie, numéro et code PIN propres).
+  if (String(corps.action ?? "").endsWith("_employe")) {
+    if (profil?.role !== "quincaillerie" || !profil.quincaillerie_id) return json({ erreur: "reserve_proprietaire" }, 403);
+    const { data: q } = await service.from("quincailleries").select("id,code,owner_id").eq("id", profil.quincaillerie_id).maybeSingle();
+    if (!q || q.owner_id !== qui.user.id) return json({ erreur: "reserve_proprietaire" }, 403);
+
+    if (corps.action === "creer_employe") {
+      const tel = normaliser(corps.telephone), pin = String(corps.pin ?? "");
+      if (tel.length < 11 || tel.length > 15) return json({ erreur: "telephone_invalide" }, 400);
+      if (!/^\d{6}$/.test(pin)) return json({ erreur: "pin_invalide" }, 400);
+      const nom = String(corps.nom ?? "").trim().slice(0, 80);
+      if (nom.length < 2) return json({ erreur: "nom_manquant" }, 400);
+      const { data: cree, error } = await service.auth.admin.createUser({
+        email: `${tel}@menuipro.app`, password: pin, email_confirm: true, user_metadata: { telephone: tel, nom },
+      });
+      if (error) return json({ erreur: /already|registered|exists/i.test(error.message) ? "deja_inscrit" : error.message }, 400);
+      const { error: errConf } = await service.rpc("svc_configurer_compte", { p_user: cree.user.id, p_type: "employe", p_code: q.code });
+      if (errConf) { await service.auth.admin.deleteUser(cree.user.id); return json({ erreur: errConf.message }, 400); }
+      return json({ ok: true, telephone: tel });
+    }
+
+    // Les autres actions visent un employé existant de CETTE quincaillerie.
+    const cible = String(corps.user ?? "");
+    if (!/^[0-9a-f-]{36}$/i.test(cible)) return json({ erreur: "compte_inconnu" }, 400);
+    const { data: pe } = await service.from("profils").select("role,quincaillerie_id").eq("id", cible).maybeSingle();
+    if (!pe || pe.role !== "employe" || pe.quincaillerie_id !== q.id) return json({ erreur: "compte_inconnu" }, 404);
+    let res;
+    if (corps.action === "pin_employe") {
+      const pin = String(corps.pin ?? "");
+      if (!/^\d{6}$/.test(pin)) return json({ erreur: "pin_invalide" }, 400);
+      res = await service.auth.admin.updateUserById(cible, { password: pin });
+    } else if (corps.action === "bloquer_employe" || corps.action === "debloquer_employe") {
+      res = await service.auth.admin.updateUserById(cible, { ban_duration: corps.action === "bloquer_employe" ? "876000h" : "none" });
+    } else if (corps.action === "supprimer_employe") {
+      res = await service.auth.admin.deleteUser(cible); // l'historique garde la trace (nom effacé)
+    } else return json({ erreur: "action_inconnue" }, 400);
+    if (res.error) return json({ erreur: res.error.message }, 400);
+    return json({ ok: true });
+  }
+
+  // Tout le reste est réservé à l'administrateur.
+  if (profil?.role !== "admin") return json({ erreur: "reserve_admin" }, 403);
 
   // 2 bis. Bloquer, débloquer ou supprimer un compte (par son identifiant). Jamais un administrateur, jamais soi-même.
   if (["bloquer", "debloquer", "supprimer"].includes(String(corps.action))) {
@@ -71,7 +115,7 @@ Deno.serve(async (req) => {
   // 3. Créer un compte
   if (corps.action === "creer") {
     const type = String(corps.type ?? "");
-    if (!["quincaillerie", "menuisier", "admin"].includes(type)) return json({ erreur: "type_inconnu" }, 400);
+    if (!["quincaillerie", "menuisier", "admin", "employe"].includes(type)) return json({ erreur: "type_inconnu" }, 400);
     const nom = String(corps.nom ?? "").trim().slice(0, 80);
     const { data: cree, error } = await service.auth.admin.createUser({
       email, password: pin || motDePasseInterne(), email_confirm: true, user_metadata: { telephone: tel, nom },

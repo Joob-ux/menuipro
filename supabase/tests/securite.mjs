@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 
 const db = new PGlite();
-const migration = ["20261112000000_init.sql", "20261112000100_durcissement.sql", "20261112000200_performance.sql", "20261112000300_administration.sql", "20261112000400_comptes_par_admin.sql", "20261114000000_quincaillerie_fluide.sql", "20261115000000_comptes.sql", "20261115000100_roles.sql", "20261120000000_cartes.sql", "20261121000000_quincaillerie_par_defaut.sql", "20261122000000_console_admin.sql"].map(f => readFileSync(new URL("../migrations/" + f, import.meta.url), "utf8")).join("\n");
+const migration = ["20261112000000_init.sql", "20261112000100_durcissement.sql", "20261112000200_performance.sql", "20261112000300_administration.sql", "20261112000400_comptes_par_admin.sql", "20261114000000_quincaillerie_fluide.sql", "20261115000000_comptes.sql", "20261115000100_roles.sql", "20261120000000_cartes.sql", "20261121000000_quincaillerie_par_defaut.sql", "20261122000000_console_admin.sql", "20261124000000_suppression_compte.sql", "20261205000000_employes.sql", "20261205000100_employes_produits.sql"].map(f => readFileSync(new URL("../migrations/" + f, import.meta.url), "utf8")).join("\n");
 let ok = 0, ko = 0;
 const check = (cond, label) => { if (cond) { ok++; console.log("  ✅ " + label); } else { ko++; console.log("  ❌ " + label); } };
 const expectError = async (fn, label, msg) => { try { await fn(); check(false, label + " (aurait dû être refusé)"); } catch (e) { check(!msg || String(e.message).includes(msg), label + " → refusé : " + e.message.split("\n")[0]); } };
@@ -255,5 +255,44 @@ check(va.modeles_retires.length === 2, "la vue admin donne les modèles retirés
 await as(ADMIN, `select public.admin_par_defaut(null)`);
 check((await as(ADMIN, `select public.admin_vue() as v`)).rows[0].v.quincailleries.every(x => !x.par_defaut), "l'admin peut enlever la quincaillerie par défaut");
 
+console.log("\nEmployés de la quincaillerie");
+{
+  const EMP = "88888888-8888-8888-8888-888888888888", EMP2 = "99999999-9999-9999-9999-999999999999";
+  for (const [id, nom, tel] of [[EMP, "Moussa", "221770000001"], [EMP2, "Fatou", "221770000002"]])
+    await db.query(`insert into auth.users (id, raw_user_meta_data) values ($1, $2)`, [id, { telephone: tel, nom }]);
+  const qe = (await db.query(`select code from public.quincailleries where id = $1`, [q.id])).rows[0];
+  await asService(`select public.svc_configurer_compte($1, 'employe', null, null, null, $2)`, [EMP, qe.code]);
+  await asService(`select public.svc_configurer_compte($1, 'employe', null, null, null, $2)`, [EMP2, q2.code]);
+  const pe = (await as(EMP, `select role, quincaillerie_id, telephone from public.profils where id = auth.uid()`)).rows[0];
+  check(pe.role === "employe" && pe.quincaillerie_id === q.id && pe.telephone === "221770000001", "l'employé a son propre numéro, rattaché au compte de la quincaillerie");
+  const recues = (await as(EMP, `select public.commandes_recues() as r`)).rows[0].r;
+  check(recues.length > 0, "l'employé voit les commandes reçues de sa quincaillerie");
+  check((await as(EMP2, `select public.commandes_recues() as r`)).rows[0].r.every(x => !recues.find(y => y.id === x.id)), "l'employé d'une autre quincaillerie ne les voit pas");
+  const cid = recues[0].id;
+  check((await as(EMP, `update public.commandes set statut = 'prete' where id = $1 returning id`, [cid])).rows.length === 1, "l'employé change le statut d'une commande");
+  const tr = (await db.query(`select traite_par from public.commandes where id = $1`, [cid])).rows[0];
+  check(tr.traite_par === EMP, "la commande garde QUI l'a traitée (l'employé)");
+  await as(EMP, `update public.commandes set traite_par = $1, statut = 'livree' where id = $2`, [U.quinc, cid]);
+  check((await db.query(`select traite_par from public.commandes where id = $1`, [cid])).rows[0].traite_par === EMP, "impossible de falsifier « traité par »");
+  const r3 = (await as(U.quinc, `select public.commandes_recues() as r`)).rows[0].r.find(x => x.id === cid);
+  check(r3.traite_par && r3.traite_par.nom === "Moussa" && r3.historique.length >= 2, "le propriétaire voit qui a traité et l'historique");
+  check((await as(EMP2, `update public.commandes set statut = 'vue' where id = $1 returning id`, [cid])).rows.length === 0, "l'employé d'une autre quincaillerie ne peut rien modifier");
+  check((await as(EMP, `update public.quincailleries set catalogue = '{}' where id = $1 returning id`, [q.id])).rows.length === 0, "l'employé ne modifie pas les prix");
+  await expectError(() => as(EMP, `insert into public.commandes (quincaillerie_id, meuble, lignes) values ($1, 'x', '[]')`, [q.id]), "l'employé ne passe pas de commande");
+  const avant = (await db.query(`select catalogue from public.quincailleries where id = $1`, [q.id])).rows[0].catalogue;
+  const np = (await as(EMP, `select public.employe_ajouter_panneau('Latté', 18, 25000) as r`)).rows[0].r;
+  const apres = (await db.query(`select catalogue from public.quincailleries where id = $1`, [q.id])).rows[0].catalogue;
+  check(np.nom === "Latté" && apres.panneaux.length === (avant.panneaux || []).length + 1, "l'employé ajoute un produit au catalogue");
+  check(JSON.stringify(apres.panneaux.slice(0, (avant.panneaux || []).length)) === JSON.stringify(avant.panneaux || []), "l'ajout ne change aucun prix existant");
+  check(apres.panneaux.at(-1).ajoute_par === EMP, "le produit ajouté garde QUI l'a ajouté");
+  await expectError(() => as(EMP, `select public.employe_ajouter_panneau('x', 18, 1000)`), "nom de produit trop court refusé", "nom_invalide");
+  await expectError(() => as(EMP, `select public.employe_ajouter_panneau('Latté', 18, -5)`), "prix négatif refusé", "prix_invalide");
+  await expectError(() => as(U.ali, `select public.employe_ajouter_panneau('Latté', 18, 1000)`), "un menuisier n'ajoute pas de produit", "modification_interdite");
+  await expectError(() => as(EMP, `select public.retirer_menuisier($1)`, [U.ali]), "l'employé ne retire pas de menuisier", "modification_interdite");
+  await expectError(() => as(EMP, `update public.profils set role = 'quincaillerie' where id = auth.uid()`), "l'employé ne se nomme pas propriétaire", "modification_interdite");
+  const me = (await as(U.quinc, `select public.mes_employes() as r`)).rows[0].r;
+  check(me.length === 1 && me[0].nom === "Moussa" && me[0].actions >= 2, "le propriétaire liste ses employés et leurs actions");
+  check((await as(EMP, `select public.mes_employes() as r`)).rows[0].r.length === 0, "un employé ne voit pas la liste des employés");
+}
 console.log(`\nRésultat : ${ok} réussis, ${ko} échoués`);
 process.exit(ko ? 1 : 0);

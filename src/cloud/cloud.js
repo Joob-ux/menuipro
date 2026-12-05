@@ -25,6 +25,10 @@ const MESSAGES = {
   "row-level security policy for table \"commandes\"": "Commande impossible : la quincaillerie ne reçoit pas de commandes en ce moment (abonnement) ou vous n'y êtes pas rattaché.",
   "annulation_impossible": "Cette commande ne peut plus être annulée (elle est déjà prête ou livrée).",
   "modification_interdite": "Action non autorisée.",
+  "nom_invalide": "Nom du produit : 2 à 60 caractères.",
+  "epaisseur_invalide": "Épaisseur invalide (1 à 100 mm).",
+  "prix_invalide": "Prix invalide.",
+  "catalogue_plein": "Catalogue plein (60 panneaux maximum).",
   "quincaillerie_inconnue": "Quincaillerie introuvable.",
   "nom_quincaillerie_manquant": "Entrez le nom de la quincaillerie."
 };
@@ -101,7 +105,8 @@ const ERREURS_ADMIN = {
   pin_invalide: "Le code PIN doit avoir exactement 6 chiffres.", code_inconnu: "Ce code de quincaillerie n'existe pas.",
   compte_inconnu: "Aucun compte avec ce numéro.", reserve_admin: "Réservé à l'administrateur.",
   nom_quincaillerie_manquant: "Entrez le nom de la quincaillerie.", non_connecte: "Reconnectez-vous.",
-  pas_soi_meme: "Vous ne pouvez pas faire cela sur votre propre compte.", pas_un_admin: "Impossible sur un compte administrateur."
+  pas_soi_meme: "Vous ne pouvez pas faire cela sur votre propre compte.", pas_un_admin: "Impossible sur un compte administrateur.",
+  reserve_proprietaire: "Réservé au propriétaire de la quincaillerie.", nom_manquant: "Entrez le nom de l'employé."
 };
 async function appelAdmin(corps) {
   const { data, error } = await sb.functions.invoke("admin-comptes", { body: corps });
@@ -116,6 +121,14 @@ export const adminCreerCompte = c => appelAdmin({ action: "creer", ...c });
 export const adminNouveauPin = (telephone, pin) => appelAdmin({ action: "pin", telephone, pin });
 export const adminBloquer = (user, bloquer) => appelAdmin({ action: bloquer ? "bloquer" : "debloquer", user });
 export const adminSupprimer = user => appelAdmin({ action: "supprimer", user });
+/* Employés de la quincaillerie (gérés par le propriétaire) : même quincaillerie, numéro et code PIN propres */
+// Employé (ou propriétaire) : ajoute un panneau au catalogue, sans toucher aux prix existants.
+export async function ajouterPanneau(nom, ep, prix) { return ok(await sb.rpc("employe_ajouter_panneau", { p_nom: nom, p_ep: ep, p_prix: prix })); }
+export async function mesEmployes() { return ok(await sb.rpc("mes_employes")) || []; }
+export const creerEmploye = (nom, telephone, pin) => appelAdmin({ action: "creer_employe", nom, telephone, pin });
+export const pinEmploye = (user, pin) => appelAdmin({ action: "pin_employe", user, pin });
+export const bloquerEmploye = (user, bloquer) => appelAdmin({ action: bloquer ? "bloquer_employe" : "debloquer_employe", user });
+export const supprimerEmploye = user => appelAdmin({ action: "supprimer_employe", user });
 
 /* ---------- Voix (fichiers audio publics, bucket « voix ») ---------- */
 // Liste des audios disponibles : { clé: version } (la version évite l'ancien fichier en cache).
