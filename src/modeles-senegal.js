@@ -14,3 +14,16 @@ export const MODELES_SENEGAL = [
   A("armoire-2c", "Armoire 2 portes coulissantes", [160, 210, 62], { type: "coulissantes", portesCoul: 2 }),
   A("armoire-6b-coul", "Armoire 6 battants coulissante (3 portes)", [270, 220, 62], { type: "coulissantes", portesCoul: 3, miroir: 1 })
 ];
+
+// Cuisines toutes prêtes : tailles de murs courantes dans les appartements et villas (estimations, à mesurer chez le client).
+// Remplissage automatique des murs : le menuisier n'a qu'à changer la longueur des murs.
+const baseCuisine = { auto: 1, hautsAuto: 1, cuisson: "cuisiniere60", hotte: 1, frigo: "frigo", frigoArmoire: "non", evier: 1000, position: "milieu" };
+const C = (id, nom, o) => ({ id: "sn-" + id, nom, famille: "Cuisines", recette: "cuisine", dims: [60, 82, 46], o: { ...baseCuisine, ...o } });
+
+export const CUISINES_SENEGAL = [
+  C("cuisine-i-240", "Petite cuisine en I (2,40 m)", { forme: "I", mur1: 240, evier: 800 }),
+  C("cuisine-i-300", "Cuisine en I (3 m)", { forme: "I", mur1: 300 }),
+  C("cuisine-l-300", "Cuisine en L (3 m × 2,40 m)", { forme: "L", mur1: 300, mur2: 240, retour: "gauche" }),
+  C("cuisine-l-americain", "Grande cuisine en L, frigo américain", { forme: "L", mur1: 350, mur2: 280, retour: "gauche", cuisson: "cuisiniere90", frigo: "americain", evier: 1200 }),
+  C("cuisine-u", "Cuisine en U (3 m)", { forme: "U", mur1: 300, mur2: 240, mur3: 240 })
+];

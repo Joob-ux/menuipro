@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { MODELES_KILIFEU } from "./kilifeu.js";
-import { MODELES_SENEGAL } from "./modeles-senegal.js";
+import { MODELES_SENEGAL, CUISINES_SENEGAL } from "./modeles-senegal.js";
 import { boiteMonde, RECIPES, BIENTOT, TISSUS, libellesCotes, buildRecipe, pack, outils, SHEET, holeLocal, HOLE_KINDS, vueFace, depuisLecture, resumeCroquis, chantsCtx } from "./engine/index.js";
 import { HCOL, sheetHoles, cncSVG, cncDXF, makeZip, ascii } from "./export/cnc.js";
 import * as cloud from "./cloud/cloud.js";
@@ -27,7 +27,7 @@ const fmt=n=>Math.round(n).toLocaleString("fr-FR");
 const R=id=>RECIPES.find(r=>r.id===id);
 // Modèles retirés de l'appli par l'administrateur (console) : cachés du catalogue pour tout le monde ;
 // un projet déjà fait avec un modèle retiré s'ouvre toujours. Gardés aussi sur le téléphone (hors ligne).
-const MODELES=[...MODELES_KILIFEU,...MODELES_SENEGAL];
+const MODELES=[...MODELES_KILIFEU,...MODELES_SENEGAL,...CUISINES_SENEGAL];
 let RETIRES=new Set();try{RETIRES=new Set(JSON.parse(localStorage.getItem("menuipro-retires")||"[]"))}catch(e){}
 const visible=r=>!r.cache&&!RETIRES.has(r.id);
 function majRetires(ids){RETIRES=new Set(ids||[]);try{localStorage.setItem("menuipro-retires",JSON.stringify([...RETIRES]))}catch(e){};if(typeof renderCatalog==="function")renderCatalog()}
@@ -100,12 +100,15 @@ function renderCatalog(){
   noterEcran();
 }
 /* ----- Sous-ensembles du catalogue (Chambre) ----- */
-const SOUS={Chambre:[["lits","🛏️","Lits"],["tetes","🛌","Têtes de lit"],["armoires","🚪","Armoires"],["rangements","🗄️","Commodes, chevets…"]]};
+const SOUS={Chambre:[["lits","🛏️","Lits"],["tetes","🛌","Têtes de lit"],["armoires","🚪","Armoires"],["rangements","🗄️","Commodes, chevets…"]],
+  Cuisine:[["cuisines","🍳","Cuisines complètes"],["caissons","🧩","Caissons seuls"],["autres","🏝️","Îlot, placard"]]};
 const ORDRE_SORTES={lits:["Lits en bois","Capitonnés","À bandes","En arches","Lisses","Matelassés","Chambre complète"],
-  armoires:["Armoire à régler","2 portes","3 portes","4 portes","5 et 6 portes","Coulissantes","Dressings"]};
+  armoires:["Armoire à régler","2 portes","3 portes","4 portes","5 et 6 portes","Coulissantes","Dressings"],
+  cuisines:["À mes mesures","En I (un mur)","En L (deux murs)","En U (trois murs)"]};
 const recetteDe=x=>x.m?x.m.recette:x.r.id;
 function sousDe(x){
   const id=recetteDe(x);
+  if(R(id).cat==="Cuisine")return /^cuisine(-complete)?$/.test(id)?"cuisines":/^cuisine-|^caisson-evier$/.test(id)?"caissons":"autres";
   if(/tete/.test(id))return "tetes";
   if(/^lit|^chambre$/.test(id))return "lits";
   if(/armoire|dressing/.test(id))return "armoires";
@@ -125,6 +128,10 @@ function sorteDe(x){
     if(!x.m)return "Armoire à régler";
     if(o.type==="coulissantes")return "Coulissantes";
     const n=+o.portes||2;return n>=5?"5 et 6 portes":n+" portes";
+  }
+  if(sousDe(x)==="cuisines"){
+    if(!x.m)return "À mes mesures";
+    return {L:"En L (deux murs)",U:"En U (trois murs)"}[o.forme]||"En I (un mur)";
   }
   return "Tous";
 }
@@ -236,6 +243,7 @@ function renderControls(){
     if(x.choice&&x.k==="tissu")return choixTissu(x,c);
     if(x.choice&&x.k==="tete"&&x.options.every(([v])=>ICONES_TETE[v]))return choixTete(x,c);
     if(x.choice&&x.k==="type"&&x.options.every(([v])=>ICONES_PORTES[v]))return choixImages(x,c,ICONES_PORTES,"🚪");
+    if(x.choice&&ICONES_CUISINE[x.k]&&x.options.every(([v])=>ICONES_CUISINE[x.k][v]))return choixImages(x,c,ICONES_CUISINE[x.k],{forme:"📏",cuisson:"🔥",frigo:"🧊"}[x.k]);
     if(x.choice)return el("div",{style:"display:grid;gap:6px"},el("span",{class:"name",style:"font-weight:700"},x.label),el("div",{class:"seg"},x.options.map(([v,l])=>el("button",{type:"button","aria-pressed":String(c.o[x.k]===v),onclick:()=>{c.o[x.k]=v;renderControls();compute()}},l))));
     const out=el("output",{},String(c.o[x.k]));
     const chg=d=>{c.o[x.k]=Math.max(x.min,Math.min(x.max,c.o[x.k]+d*(x.step||1)));out.textContent=c.o[x.k];compute()};
@@ -276,7 +284,21 @@ const ICONES_PORTES={
   battantes:P_SVG('<rect x="8" y="4" width="48" height="40" rx="2"/><path d="M32 4v40"/><path d="M8 4l-6 6v28l6 6"/><circle cx="28" cy="24" r="1.8" fill="currentColor" stroke="none"/><circle cx="36" cy="24" r="1.8" fill="currentColor" stroke="none"/>'),
   coulissantes:P_SVG('<rect x="8" y="4" width="48" height="40" rx="2"/><rect x="10" y="7" width="26" height="34" rx="1"/><rect x="28" y="7" width="26" height="34" rx="1" stroke-dasharray="3 3"/><path d="M18 24h12M26 20l4 4-4 4"/>')
 };
-// Choix en dessins, tous visibles (2 ou 3 choix).
+// Cuisine : forme vue de dessus, cuisson et frigo vus de face (dessins fixes, aucune donnée de l'utilisateur).
+const SANS=P_SVG('<circle cx="32" cy="24" r="15"/><path d="M21 35l22-22"/>');
+const ICONES_CUISINE={
+  forme:{I:P_SVG('<rect x="6" y="8" width="52" height="12" rx="1"/><path d="M6 6h52" stroke-width="4"/>'),
+    L:P_SVG('<path d="M6 8h52v12H18v24H6z"/><path d="M4 6h54M4 6v38" stroke-width="4"/>'),
+    U:P_SVG('<path d="M6 8h52v36H46V20H18v24H6z"/><path d="M4 44V6h56v38" stroke-width="4"/>')},
+  cuisson:{aucune:SANS,
+    cuisiniere60:P_SVG('<rect x="18" y="4" width="28" height="40" rx="2"/><path d="M18 14h28"/><circle cx="25" cy="9" r="2.5"/><circle cx="39" cy="9" r="2.5"/><rect x="23" y="20" width="18" height="16" rx="1"/>'),
+    cuisiniere90:P_SVG('<rect x="10" y="4" width="44" height="40" rx="2"/><path d="M10 14h44"/><circle cx="18" cy="9" r="2.5"/><circle cx="32" cy="9" r="2.5"/><circle cx="46" cy="9" r="2.5"/><rect x="16" y="20" width="32" height="16" rx="1"/>'),
+    plaque:P_SVG('<path d="M6 12h52"/><ellipse cx="22" cy="9" rx="6" ry="2"/><ellipse cx="42" cy="9" rx="6" ry="2"/><rect x="18" y="20" width="28" height="24" rx="2"/><rect x="23" y="26" width="18" height="12" rx="1"/>')},
+  frigo:{aucun:SANS,
+    frigo:P_SVG('<rect x="20" y="2" width="24" height="44" rx="3"/><path d="M20 16h24M24 7v5M24 20v8"/>'),
+    americain:P_SVG('<rect x="12" y="2" width="40" height="44" rx="3"/><path d="M32 2v44M28 14v10M36 14v10"/>')}
+};
+// Choix en dessins, tous visibles (2 à 4 choix).
 function choixImages(x,c,icones,emoji){
   const tuile=([v,l])=>{const b=el("button",{type:"button",class:"tete-choix","aria-pressed":String(c.o[x.k]===v),"aria-label":l,title:l,onclick:()=>{c.o[x.k]=v;renderControls();compute()}});b.innerHTML=icones[v];b.append(el("span",{},l.replace(/^[^\p{L}]+/u,"").replace(/\s*\(.*\)$/,"")));return b};
   return el("div",{style:"display:grid;gap:6px"},el("span",{class:"name",style:"font-weight:700"},emoji+" "+x.label),el("div",{class:"tetes"},...x.options.map(tuile)));
