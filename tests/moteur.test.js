@@ -864,3 +864,24 @@ describe("chants 20 / 40", () => {
     });
   });
 });
+
+import { chutesValides } from "../src/engine/decoupe.js";
+describe("chutes du menuisier", () => {
+  const pieces = [];
+  for (let i = 0; i < 6; i++) pieces.push({ l: 800, w: 400, name: "P" + i });
+  it("les chutes servent avant les feuilles neuves", () => {
+    const sans = pack(pieces, 4, true);
+    const avec = pack(pieces, 4, true, SHEET, [{ l: 900, w: 850, q: 1 }, { l: 1700, w: 900, q: 1 }]);
+    expect(avec.sheets.length).toBeLessThan(sans.sheets.length);
+    expect(avec.chutes.length).toBeGreaterThan(0);
+    const placees = [...avec.sheets, ...avec.chutes].reduce((n, s) => n + s.parts.length, 0);
+    expect(placees + avec.over.length).toBe(pieces.length);
+    for (const s of avec.chutes) for (const p of s.parts) {
+      expect(p.x + p.pw).toBeLessThanOrEqual(s.chute.l);
+      expect(p.y + p.ph).toBeLessThanOrEqual(s.chute.w);
+    }
+  });
+  it("écarte les chutes trop petites ou trop grandes", () => {
+    expect(chutesValides([{ l: 300, w: 900 }, { l: 50, w: 90 }, { l: 3000, w: 200 }, { l: "x", w: 2 }])).toEqual([{ l: 900, w: 300 }]);
+  });
+});

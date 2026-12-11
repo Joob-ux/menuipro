@@ -197,6 +197,26 @@ $("panSel").addEventListener("change",e=>{st.panneau=e.target.value;compute()});
 function syncPanel(){const pn=CAT.panneaux.find(x=>x.id===st.panneau&&!x.dos)||CAT.panneaux.find(x=>!x.dos);if(pn){st.panneau=pn.id;st.ep=pn.ep}}
 $("rot").addEventListener("change",e=>{st.rot=e.target.checked;compute()});
 
+/* ----- Chutes du menuisier (par panneau et couleur), en mm ----- */
+let CHUTES={};try{CHUTES=JSON.parse(localStorage.getItem("menuipro-chutes")||"{}")||{}}catch(e){CHUTES={}}
+const cleChutes=()=>st.panneau+":"+st.color;
+const mesChutes=()=>Array.isArray(CHUTES[cleChutes()])?CHUTES[cleChutes()]:[];
+function sauverChutes(liste){CHUTES[cleChutes()]=liste;try{localStorage.setItem("menuipro-chutes",JSON.stringify(CHUTES))}catch(e){}}
+function renderChutes(){
+  const box=$("chutesList");if(!box)return;const liste=mesChutes();
+  const util=(lastRes.caisson&&lastRes.caisson.chutes||[]).length;
+  box.replaceChildren(...(liste.length?liste.map((c,i)=>el("div",{class:"chute-ligne"},el("span",{},"🟫 "+Math.round(c.l/10)+" × "+Math.round(c.w/10)+" cm"+((c.q||1)>1?" · ×"+c.q:"")),
+    el("button",{type:"button",class:"btn",title:"Retirer cette chute","aria-label":"Retirer cette chute",onclick:()=>{const l=mesChutes().slice();l.splice(i,1);sauverChutes(l);compute()}},"✕"))):[el("p",{class:"note"},"Aucune chute pour ce panneau.")]),
+    ...(liste.length?[el("p",{class:"note"},util?"♻️ "+util+" chute"+(util>1?"s":"")+" utilisée"+(util>1?"s":"")+" dans ce plan.":"Aucune de ces chutes n'est assez grande pour ce meuble.")]:[]));
+  const b=$("chutesBox");if(b&&liste.length)b.open=true;
+}
+$("chAdd").addEventListener("click",()=>{
+  const L=Number($("chL").value),W=Number($("chW").value),Q=Math.max(1,Math.min(20,Math.round(Number($("chQ").value)||1)));
+  if(!(L>=10&&W>=10&&Math.max(L,W)<=244&&Math.min(L,W)<=122)){toast("Chute : au moins 10 × 10 cm, au plus 244 × 122 cm.",true);return}
+  sauverChutes([...mesChutes(),{l:Math.round(Math.max(L,W)*10),w:Math.round(Math.min(L,W)*10),q:Q}]);
+  $("chL").value=$("chW").value="";$("chQ").value=1;compute();
+});
+
 /* ----- Calcul ----- */
 let sel=0,lastCtx=null,lastRes={};
 function compute(refit){
@@ -210,7 +230,7 @@ function compute(refit){
   const rs=$("resumeMeuble");if(rs&&r.resume)rs.textContent=r.resume(ctx);
   const items={caisson:[],dos:[]};let id=0;
   ctx.parts.filter(p=>p.mat).forEach(p=>{const hl=p.box?(p.holes||[]).map(h=>{const L=holeLocal(p,h);const t=[0,1,2].find(i=>i===h.axis);const face=Math.abs(h.p[t]-p.box[t])<0.6?"A":"B";return {u:L.u,v:L.v,d:h.d,kind:h.kind,face,through:h.kind==="vis"}}):[];for(let q=0;q<p.qty;q++)items[p.mat].push({id:++id,name:p.name,l:p.cut[0],w:p.cut[1],holes:hl})});
-  const res={caisson:pack(items.caisson,st.kerf,st.rot),dos:pack(items.dos,st.kerf,true)};lastRes=res;
+  const res={caisson:pack(items.caisson,st.kerf,st.rot,SHEET,mesChutes()),dos:pack(items.dos,st.kerf,true)};lastRes=res;
   const n18=res.caisson.sheets.length,n5=res.dos.sheets.length;
   const used=res.caisson.sheets.reduce((t,s)=>t+s.parts.reduce((u,p)=>u+p.pw*p.ph,0),0);
   const util=n18?used/(n18*SHEET.w*SHEET.h)*100:0;
@@ -219,6 +239,8 @@ function compute(refit){
   k.push(el("div",{class:"kpi main"},el("div",{class:"v"},n18+" feuille"+(n18>1?"s":"")),el("div",{class:"k"},panLabel())));
   k.push(el("div",{class:"kpi"},el("div",{class:"v"},n5+" feuille"+(n5>1?"s":"")),el("div",{class:"k"},"contreplaqué 5 mm (dos, fonds)")));
   if(n18)k.push(el("div",{class:"kpi"},el("div",{class:"v"},Math.round(util)+" %"),el("div",{class:"k"},"de la matière utilisée")));
+  const nch=(res.caisson.chutes||[]).length;
+  if(nch)k.push(el("div",{class:"kpi"},el("div",{class:"v"},"♻️ "+nch),el("div",{class:"k"},"chute"+(nch>1?"s":"")+" de l'atelier utilisée"+(nch>1?"s":""))));
   k.push(el("div",{class:"kpi"},el("div",{class:"v"},items.caisson.length+items.dos.length),el("div",{class:"k"},"pièces à couper")));
   k.push(el("div",{class:"kpi"},el("div",{class:"v"},bl.total?fmt(bl.total):"—"),el("div",{class:"k"},bl.total?"FCFA de matériel"+(bl.missing?" (incomplet)":""):"matériel : prix à saisir")));
   const over=[...res.caisson.over,...res.dos.over];
@@ -226,7 +248,7 @@ function compute(refit){
   const joints=[...res.caisson.joints||[],...res.dos.joints||[]];
   $("kpis").replaceChildren(...k,...(joints.length?[el("p",{class:"note",style:"grid-column:1/-1"},"🔗 Plus grand qu'une feuille, coupé en morceaux avec un joint (déjà compté) : "+joints.map(o=>o.name+" ("+Math.round(o.l/10)+" × "+Math.round(o.w/10)+" cm → "+o.n+" morceaux)").join(", ")+".")]:[]),
     ...(over.length?[el("p",{class:"warn",style:"grid-column:1/-1"},"⚠️ Pièce impossible à placer : "+over.map(o=>o.name+" ("+o.l+" × "+o.w+")").join(", ")+".")]:[]));
-  renderPlan();renderFacade(ctx);renderDebit(ctx);renderKit(ctx);renderDevis();
+  renderPlan();renderChutes();renderFacade(ctx);renderDebit(ctx);renderKit(ctx);renderDevis();
   update3D(ctx,refit);majBarPrix();
 }
 
@@ -234,7 +256,7 @@ let planEtat=null;
 const planDebout=()=>window.innerWidth<600;
 window.addEventListener("resize",()=>{if(lastRes&&planEtat!==null&&planEtat!==planDebout())renderPlan()});
 function renderPlan(){
-  const all=[...lastRes.caisson.sheets.map((s,i)=>({s,label:"Feuille panneau "+(i+1),dim:SHEET})),...lastRes.dos.sheets.map((s,i)=>({s,label:"Feuille 5 mm "+(i+1),dim:SHEET}))];
+  const all=[...lastRes.caisson.sheets.map((s,i)=>({s,label:"Feuille panneau "+(i+1),dim:SHEET})),...(lastRes.caisson.chutes||[]).map((s,i)=>({s,label:"♻️ Chute "+(i+1),dim:{w:s.chute.l,h:s.chute.w,trim:0},chute:true})),...lastRes.dos.sheets.map((s,i)=>({s,label:"Feuille 5 mm "+(i+1),dim:SHEET}))];
   if(sel>=all.length)sel=0;
   $("sheetTabs").replaceChildren(...all.map((x,i)=>el("button",{type:"button",class:"btn","aria-pressed":String(i===sel),onclick:()=>{sel=i;renderPlan()}},x.label)));
   const cur=all[sel];if(!cur){$("plan").replaceChildren();$("sheetInfo").textContent="";return}
@@ -261,19 +283,19 @@ function renderPlan(){
     const t1=mk("text",{x:cx,y:cy,"text-anchor":"middle","font-size":fs,"font-family":"Atkinson Hyperlegible, sans-serif","font-weight":700,fill:"var(--ink)",...rot});t1.textContent=nm;
     const t2=mk("text",{x:cx,y:cy+fs*1.1,"text-anchor":"middle","font-size":fs*.85,"font-family":"JetBrains Mono, monospace",fill:"var(--muted)",...rot});t2.textContent=p.pw+" × "+p.ph;
     if(aw>300&&ah>110)g.append(t1,t2);else if(aw>140&&ah>40){t2.setAttribute("y",cy+fs/3);g.append(t2)}
-    sheetHoles(p).forEach(h=>g.append(mk("circle",{cx:debout?h.y:h.x,cy:debout?h.x:h.y,r:Math.max(h.d/2,7),fill:"none",stroke:HCOL[h.kind],"stroke-width":4})));
+    sheetHoles(p,T).forEach(h=>g.append(mk("circle",{cx:debout?h.y:h.x,cy:debout?h.x:h.y,r:Math.max(h.d/2,7),fill:"none",stroke:HCOL[h.kind],"stroke-width":4})));
     svg.append(g);
   });
-  const cap=mk("text",{x:0,y:capY,"font-size":40,"font-family":"JetBrains Mono, monospace",fill:"var(--muted)"});cap.textContent=debout?"Feuille 2440 × 1220 · trait "+st.kerf+" mm":"Feuille 2440 × 1220 mm · cotes en mm · trait de scie "+st.kerf+" mm";svg.append(cap);
+  const cap=mk("text",{x:0,y:capY,"font-size":40,"font-family":"JetBrains Mono, monospace",fill:"var(--muted)"});const nomF=(cur.chute?"Chute ":"Feuille ")+D.w+" × "+D.h;cap.textContent=debout?nomF+" · trait "+st.kerf+" mm":nomF+" mm · cotes en mm · trait de scie "+st.kerf+" mm";svg.append(cap);
   $("plan").replaceChildren(svg);
   const used=cur.s.parts.reduce((u,p)=>u+p.pw*p.ph,0);
   const nh=cur.s.parts.reduce((t,p)=>t+(p.holes||[]).length,0);
-  $("sheetInfo").textContent=`${cur.s.parts.length} pièces · ${nh} perçages · ${Math.round(used/(SHEET.w*SHEET.h)*100)} % utilisé · en beige : la chute.`;
+  $("sheetInfo").textContent=`${cur.s.parts.length} pièces · ${nh} perçages · ${Math.round(used/(D.w*D.h)*100)} % utilisé · en beige : la chute.`;
   $("keys").replaceChildren(...Object.entries(HOLE_KINDS).map(([k,[l]])=>el("span",{style:"color:"+HCOL[k]},el("i",{}),el("span",{style:"color:var(--muted)"},l))));
 }
 
 /* ----- Export CNC (état courant) ----- */
-function allSheets(){return [...lastRes.caisson.sheets.map((s,i)=>({s,label:"panneau-"+st.ep+"mm-"+(i+1),mat:"Panneau "+st.ep+" mm"})),...lastRes.dos.sheets.map((s,i)=>({s,label:"contreplaque-5mm-"+(i+1),mat:"Contreplaqué 5 mm"}))]}
+function allSheets(){return [...lastRes.caisson.sheets.map((s,i)=>({s,label:"panneau-"+st.ep+"mm-"+(i+1),mat:"Panneau "+st.ep+" mm"})),...(lastRes.caisson.chutes||[]).map((s,i)=>({s,label:"chute-"+st.ep+"mm-"+(i+1),mat:"Chute panneau "+st.ep+" mm",dim:{w:s.chute.l,h:s.chute.w,trim:0}})),...lastRes.dos.sheets.map((s,i)=>({s,label:"contreplaque-5mm-"+(i+1),mat:"Contreplaqué 5 mm"}))]}
 function debitCSV(){
   const rows=[["Piece","Quantite","Longueur_mm","Largeur_mm","Matiere","Chant20_m","Chant40_m","Percages"]];
   const chd=chantsCtx(lastCtx).detail;let ci=0;
@@ -1610,7 +1632,10 @@ setInterval(()=>{if(document.visibilityState==="visible")verifierCommandes()},12
 const SUPPORT_WA=waDigits(import.meta.env.VITE_SUPPORT_WHATSAPP||"");
 function entrerDansAppli(){
   document.body.classList.remove("verrou","attente");$("porte").hidden=true;$("porte").replaceChildren();
-  show(location.hash.slice(1)||vueAccueil());
+  // Ouvert depuis une alerte de commande : droit sur « Compte » (commandes reçues).
+  let onglet="";try{onglet=new URLSearchParams(location.search).get("onglet")||""}catch(e){}
+  if(onglet==="compte"){try{history.replaceState(null,"",location.pathname)}catch(e){}}
+  show(onglet==="compte"?"compte":(location.hash.slice(1)||vueAccueil()));
 }
 /* ----- Carte MenuiPro : le QR code personnel qui ouvre le compte sur n'importe quel téléphone ----- */
 const lienCarte=cle=>location.origin+"/?carte="+encodeURIComponent(cle);
@@ -1667,6 +1692,7 @@ async function entrerAvecCarte(cle,status){
     await cloud.connecterCarte(cle);
     ME=await cloud.chargerCompte();if(!ME)throw new Error("compte_inconnu");
     garderCarte(cle,ME.user.id);
+    try{if(ME.profil&&ME.profil.telephone)localStorage.setItem("menuipro-tel",String(ME.profil.telephone).replace(/^221(?=\d{9}$)/,""))}catch(e){}
     try{history.replaceState(null,"",location.pathname)}catch(e){}
     $("porte").hidden=true;entrerDansAppli();appliquerCompte();majMicro();
     toast("✅ Bienvenue "+(ME.profil&&ME.profil.nom||""));
@@ -1711,7 +1737,7 @@ async function ouvrirPorte(horsLigne){
       status.className="status";status.textContent="⏳ Création de votre compte…";valider.disabled=true;
       try{
         const r=await cloud.inscrireQR(nom.value,tel.value,INVITE);
-        oublierInvitation();
+        oublierInvitation();try{localStorage.setItem("menuipro-tel",String(tel.value).trim())}catch(e){}
         ME=await cloud.chargerCompte();if(!ME)throw new Error("compte_inconnu");
         garderCarte(r.cle,ME.user.id);
         // Écran « votre carte » avant d'entrer : le menuisier la garde tout de suite.
@@ -1731,35 +1757,49 @@ async function ouvrirPorte(horsLigne){
     nom.focus({preventScroll:true});
     return;
   }
-  if(modePorte==="pin"){
-    // Secours : numéro + code PIN (administrateur, anciens comptes).
+  if(modePorte==="pin"||modePorte==="connexion"){
+    // J'ai déjà un compte : scanner sa carte, ou numéro + code PIN (5 erreurs = numéro bloqué 15 minutes).
+    let telGarde="";try{telGarde=localStorage.getItem("menuipro-tel")||""}catch(e){}
     const [tel,fTel]=champ("pTel","📱 Numéro de téléphone",{type:"tel",inputmode:"tel",autocomplete:"tel",placeholder:"77 000 00 00"});
     const [pin,fPin]=champ("pPin","🔑 Code PIN (6 chiffres)",{type:"password",inputmode:"numeric",maxlength:"6",autocomplete:"current-password",placeholder:"••••••"});
+    if(telGarde)tel.value=telGarde;
     const valider=el("button",{type:"submit",class:"btn primary porte-ok"},"Me connecter");
     const form=el("form",{class:"porte-form",novalidate:"novalidate"},fTel,fPin,status,valider);
-    form.addEventListener("submit",async e=>{
-      e.preventDefault();
+    let enCours=false;
+    const envoyer=async()=>{
+      if(enCours)return;
       if(String(tel.value).replace(/\D/g,"").length<9||!/^\d{6}$/.test(pin.value)){status.className="status err";status.textContent="Entrez le numéro (9 chiffres) et le code PIN (6 chiffres).";return}
-      status.className="status";status.textContent="⏳ Un instant…";valider.disabled=true;
+      enCours=true;status.className="status";status.textContent="⏳ Un instant…";valider.disabled=true;
       try{await cloud.connecter(tel.value,pin.value);ME=await cloud.chargerCompte();if(!ME)throw new Error("Compte introuvable. Réessayez.");
+        try{localStorage.setItem("menuipro-tel",String(tel.value).trim())}catch(e){}
         try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}
         entrerDansAppli();appliquerCompte();majMicro();toast("✅ Bienvenue "+(ME.profil&&ME.profil.nom||""))}
-      catch(e2){status.className="status err";status.textContent=cloud.message(e2);valider.disabled=false}
-    });
-    box.replaceChildren(el("div",{class:"porte-carte"},logo,el("h2",{class:"porte-titre"},"🔑 Numéro et code PIN"),form,
-      el("p",{class:"note"},"Pas de code PIN ? Utilisez votre carte MenuiPro, ou demandez une nouvelle carte à votre quincaillerie."),
+      catch(e2){status.className="status err";status.textContent=cloud.messageQR(e2);valider.disabled=false;pin.value="";pin.focus({preventScroll:true})}
+      finally{enCours=false}
+    };
+    form.addEventListener("submit",e=>{e.preventDefault();envoyer()});
+    // Le 6e chiffre suffit : pas besoin de chercher le bouton.
+    pin.addEventListener("input",()=>{pin.value=pin.value.replace(/\D/g,"").slice(0,6);if(pin.value.length===6&&String(tel.value).replace(/\D/g,"").length>=9)envoyer()});
+    box.replaceChildren(el("div",{class:"porte-carte"},logo,el("h2",{class:"porte-titre"},"🔓 J'ai déjà un compte"),
+      el("button",{type:"button",class:"porte-choix principal",onclick:scanner},el("span",{class:"e","aria-hidden":"true"},"📷"),el("b",{},"Scanner ma carte MenuiPro"),el("span",{},"Le plus simple : pas de code à taper")),
+      el("p",{class:"porte-ou"},"ou"),form,
+      el("p",{class:"note"},"Carte perdue et pas de code PIN ? Votre quincaillerie peut vous refaire une carte."),
       el("button",{type:"button",class:"lien",onclick:()=>aller("accueil")},"← Retour")));
-    tel.focus({preventScroll:true});
+    (telGarde?pin:tel).focus({preventScroll:true});
     return;
   }
-  // Accueil : deux gros boutons.
+  // Accueil : carte gardée sur ce téléphone → on ouvre le compte tout de suite ; sinon deux gros boutons.
   const garde=carteGardee();
+  if(garde&&!horsLigne&&!ouvrirPorte.essaye){
+    ouvrirPorte.essaye=true;
+    box.replaceChildren(el("div",{class:"porte-carte"},logo,status));
+    if(await entrerAvecCarte(garde,status))return;
+  }
   box.replaceChildren(el("div",{class:"porte-carte"},logo,...(invit?[invit]:[]),
     garde?el("button",{type:"button",class:"porte-choix principal",onclick:()=>entrerAvecCarte(garde,status)},el("span",{class:"e","aria-hidden":"true"},"🪪"),el("b",{},"Ouvrir mon compte"),el("span",{},"avec la carte gardée sur ce téléphone")):null,
-    el("button",{type:"button",class:"porte-choix"+(garde?"":" principal"),onclick:()=>aller("inscription")},el("span",{class:"e","aria-hidden":"true"},"➕"),el("b",{},"Créer mon compte"),el("span",{},INVITE?"Juste votre nom et votre numéro":"Nom + numéro, ou QR code de votre quincaillerie")),
-    el("button",{type:"button",class:"porte-choix",onclick:scanner},el("span",{class:"e","aria-hidden":"true"},"📷"),el("b",{},"J'ai déjà un compte"),el("span",{},"Scanner ma carte MenuiPro")),
+    el("button",{type:"button",class:"porte-choix"+(garde?"":" principal"),onclick:()=>aller("inscription")},el("span",{class:"e","aria-hidden":"true"},"➕"),el("b",{},"Créer mon compte"),el("span",{},"Juste votre nom et votre numéro")),
+    el("button",{type:"button",class:"porte-choix",onclick:()=>aller("connexion")},el("span",{class:"e","aria-hidden":"true"},"🔓"),el("b",{},"J'ai déjà un compte"),el("span",{},"Carte MenuiPro ou numéro + code PIN")),
     status,
-    el("button",{type:"button",class:"lien",onclick:()=>aller("pin")},"🔑 Se connecter avec numéro et code PIN"),
     el("p",{class:"note porte-quinc"},"🏪 Vous êtes une quincaillerie ? Contactez MenuiPro pour ouvrir votre compte.")));
 }
 
@@ -1785,11 +1825,28 @@ function panneauMaCarte(p){
       try{const r=await cloud.nouvelleCarte();garderCarte(r.cle,ME.user.id);dessiner();toast("🪪 Nouvelle carte prête : gardez-la en photo")}
       catch(e){toast(cloud.messageQR(e),true);refaire.disabled=false;refaire.textContent=cle?"🔄 Refaire ma carte":"🪪 Faire ma carte"}
     };
-    zone.replaceChildren(el("h3",{class:"sous-titre"},"🪪 Ma carte MenuiPro"),
+    const fin=el("p",{class:"note"});
+    cloud.maCarte().then(c=>{if(c&&c.expire_le){const d=new Date(c.expire_le),j=Math.ceil((d-new Date())/86400000);
+      fin.textContent="📅 Carte valable jusqu'au "+d.toLocaleDateString("fr-FR",{day:"numeric",month:"long",year:"numeric"})+(j<=30?" : refaites-la bientôt.":".");if(j<=30)fin.style.color="var(--warn)"}}).catch(()=>{});
+    zone.replaceChildren(el("h3",{class:"sous-titre"},"🪪 Ma carte MenuiPro"),fin,
       cle?blocCarte({nom:p.nom,role,cle,tel:p.telephone,pourMoi:true}):el("p",{class:"note"},"Votre carte QR ouvre votre compte sur n'importe quel téléphone, sans code PIN. Faites-la et gardez-la en photo."),
       el("div",{class:"actions"},refaire));
   };
   dessiner();return zone;
+}
+/* ----- Alertes de commande sur ce téléphone (quincaillerie et employés) ----- */
+function boutonAlertes(){
+  const zone=el("div",{class:"alertes-cmd"});
+  if(!cloud.alertesPossibles()){zone.append(el("p",{class:"note"},"🔔 Pour être prévenu des commandes appli fermée : sur iPhone, ajoutez MenuiPro à l'écran d'accueil puis ouvrez-le depuis l'icône."));return zone}
+  const b=el("button",{type:"button",class:"btn"},"🔔 Recevoir les commandes sur ce téléphone");
+  const dessiner=on=>{b.disabled=false;b.textContent=on?"🔕 Ne plus recevoir les alertes ici":"🔔 Recevoir les commandes sur ce téléphone";b.dataset.on=on?"1":""};
+  b.onclick=async()=>{b.disabled=true;const on=b.dataset.on==="1";b.textContent="⏳";
+    try{if(on){await cloud.couperAlertes();toast("🔕 Alertes coupées sur ce téléphone");dessiner(false)}
+      else{const r=await cloud.activerAlertes();toast(r&&r.envoyees?"✅ Alertes activées : une alerte d'essai arrive":"✅ Alertes activées");dessiner(true)}}
+    catch(e){toast(e.message||cloud.message(e),true);dessiner(on)}};
+  cloud.alertesActives().then(dessiner).catch(()=>dessiner(false));
+  zone.append(b,el("p",{class:"note"},"Une alerte sonne à chaque nouvelle commande, même quand l'appli est fermée."));
+  return zone;
 }
 /* ----- Mon compte : nom, code PIN, déconnexion (tous les rôles) ----- */
 function panneauMonCompte(p){
@@ -1802,15 +1859,19 @@ function panneauMonCompte(p){
     zone.replaceChildren(f,el("div",{class:"actions"},el("button",{type:"button",class:"btn primary",onclick:async()=>{
       const n=i.value.trim();if(n.length<2){st.className="status err";st.textContent="Entrez au moins 2 lettres.";return}
       st.className="status";st.textContent="⏳";try{await cloud.majProfil({nom:n},ME.user.id);ME.profil.nom=n;p.nom=n;$("count-tag").textContent=(estAdmin()?"🛡️ ":"👤 ")+n;st.className="status ok";st.textContent="✅ Nom changé";zone.replaceChildren();titre.textContent=(estAdmin()?"🛡️ ":"👤 ")+n}catch(e){st.className="status err";st.textContent=cloud.message(e)}}},"💾 Enregistrer"),el("button",{type:"button",class:"btn",onclick:()=>{zone.replaceChildren();st.textContent=""}},"Annuler")));i.focus()};
+  // Code PIN de secours (si la carte est perdue) : on le choisit une fois, ensuite il faut l'ancien pour le changer.
+  const aPin=()=>Boolean(ME&&ME.user&&ME.user.user_metadata&&ME.user.user_metadata.pin);
   const formPin=()=>{
     const [a,fa]=champ("🔑 Code PIN actuel",{type:"password",inputmode:"numeric",maxlength:"6",autocomplete:"current-password"});
+    if(!aPin())fa.hidden=true;
     const [b,fb]=champ("🔑 Nouveau code PIN (6 chiffres)",{type:"password",inputmode:"numeric",maxlength:"6",autocomplete:"new-password"});
     const [c,fc]=champ("🔑 Répétez le nouveau code PIN",{type:"password",inputmode:"numeric",maxlength:"6",autocomplete:"new-password"});
     zone.replaceChildren(fa,fb,fc,el("div",{class:"actions"},el("button",{type:"button",class:"btn primary",onclick:async()=>{
       if(!/^\d{6}$/.test(b.value)){st.className="status err";st.textContent="Le nouveau code PIN a exactement 6 chiffres.";return}
       if(b.value!==c.value){st.className="status err";st.textContent="Les deux nouveaux codes PIN ne sont pas les mêmes.";return}
-      if(b.value===a.value){st.className="status err";st.textContent="Choisissez un code différent de l'ancien.";return}
-      st.className="status";st.textContent="⏳";try{await cloud.changerPin(p.telephone,a.value,b.value);st.className="status ok";st.textContent="✅ Code PIN changé. Retenez-le bien.";zone.replaceChildren()}catch(e){st.className="status err";st.textContent=cloud.message(e)}}},"💾 Changer le code PIN"),el("button",{type:"button",class:"btn",onclick:()=>{zone.replaceChildren();st.textContent=""}},"Annuler")));a.focus()};
+      if(aPin()&&b.value===a.value){st.className="status err";st.textContent="Choisissez un code différent de l'ancien.";return}
+      if(/^(\d)\1{5}$|^(012345|123456|234567|345678|456789|987654|654321)$/.test(b.value)){st.className="status err";st.textContent="Ce code est trop facile à deviner. Choisissez-en un autre.";return}
+      st.className="status";st.textContent="⏳";try{await cloud.changerPin(aPin()?a.value:"",b.value);ME.user.user_metadata={...(ME.user.user_metadata||{}),pin:true};st.className="status ok";st.textContent="✅ Code PIN enregistré. Retenez-le bien.";zone.replaceChildren()}catch(e){st.className="status err";st.textContent=cloud.messageQR(e)}}},"💾 Enregistrer le code PIN"),el("button",{type:"button",class:"btn",onclick:()=>{zone.replaceChildren();st.textContent=""}},"Annuler")));a.focus()};
   // Supprimer mon compte (exigé par le Play Store) : menuisier seulement, avec un écran d'avertissement.
   const formSuppr=()=>{
     const oui=el("button",{type:"button",class:"btn danger"},"🗑️ Oui, tout supprimer");
@@ -1822,9 +1883,17 @@ function panneauMonCompte(p){
       el("p",{},"Tout sera effacé pour toujours : vos projets 🗂️, vos commandes 📦, vos photos 📷 et votre carte 🪪. On ne pourra pas les récupérer."),
       el("div",{class:"actions"},oui,el("button",{type:"button",class:"btn",onclick:()=>{zone.replaceChildren();st.textContent=""}},"↩️ Non, garder mon compte"))));
   };
+  // Téléphone perdu ou prêté : ferme le compte partout ailleurs, ce téléphone reste connecté.
+  const autresTel=()=>{let arme=false;const b=el("button",{type:"button",class:"btn"},"📵 Déconnecter mes autres téléphones");
+    b.onclick=async()=>{if(!arme){arme=true;b.textContent="Touchez encore : les autres téléphones seront déconnectés";return}
+      b.disabled=true;b.textContent="⏳";
+      try{await cloud.deconnecterAutres();st.className="status ok";st.textContent="✅ Les autres téléphones sont déconnectés. Si votre carte a été perdue, refaites-la aussi.";b.textContent="📵 Déconnecter mes autres téléphones";b.disabled=false;arme=false}
+      catch(e){st.className="status err";st.textContent=cloud.message(e);b.disabled=false;b.textContent="📵 Déconnecter mes autres téléphones";arme=false}};
+    return b};
   const titre=el("h2",{},(estAdmin()?"🛡️ ":"👤 ")+(p.nom||"Mon compte"));
   return el("section",{class:"panel"},titre,el("p",{class:"note"},"📱 "+(p.telephone||"")+" · "+role),
-    el("div",{class:"actions"},el("button",{type:"button",class:"btn",onclick:formNom},"✏️ Changer mon nom"),estAdmin()?el("button",{type:"button",class:"btn",onclick:formPin},"🔑 Changer mon code PIN"):null,out),zone,st,
+    el("div",{class:"actions"},el("button",{type:"button",class:"btn",onclick:formNom},"✏️ Changer mon nom"),el("button",{type:"button",class:"btn",onclick:formPin},aPin()?"🔑 Changer mon code PIN":"🔑 Choisir un code PIN de secours"),out),
+    el("div",{class:"actions"},autresTel()),zone,st,
     panneauMaCarte(p),
     !estAdmin()&&!estQuinc()?el("div",{class:"actions suppr-lien"},el("button",{type:"button",class:"btn mini",onclick:formSuppr},"🗑️ Supprimer mon compte")):null,
     el("p",{class:"note"},el("a",{href:"/confidentialite.html",target:"_blank",rel:"noopener"},"🔒 Confidentialité et données")));
@@ -1999,7 +2068,7 @@ function enregistrerCommande(){
   const txt=orderText();if(txt===derniereCommande)return;derniereCommande=txt;
   const pr=PROJ.find(x=>x.id===st.projId);
   cloud.envoyerCommande({quincaillerie_id:ME.quinc.id,projet_id:pr&&pr.cloudId||null,meuble:(nomMeuble()+" "+dimsText()).slice(0,200),lignes:lastBuy.lines.map(l=>({article:l.label,detail:l.detail,total:l.total,...(l.pu?{qte:l.qte,pu:Math.round(l.pu)}:{})})),total:lastBuy.total?Math.round(lastBuy.total):null})
-    .then(r=>{if(r&&r.id){const v=lireVu();v[r.id]=cleSuivi(r);ecrireVu(v)}toast("📦 Commande envoyée à "+ME.quinc.nom+" : sa réponse arrivera dans « Compte »")}).catch(e=>{derniereCommande="";toast(cloud.message(e),true)});
+    .then(r=>{if(r&&r.id){const v=lireVu();v[r.id]=cleSuivi(r);ecrireVu(v);cloud.alerterCommande(r.id)}toast("📦 Commande envoyée à "+ME.quinc.nom+" : sa réponse arrivera dans « Compte »")}).catch(e=>{derniereCommande="";toast(cloud.message(e),true)});
 }
 function appliquerCompte(){
   if(!ME)return;
@@ -2054,20 +2123,9 @@ async function renderCompteBase(){
   const box=$("compteBox");
   if(!cloud.actif){box.replaceChildren(el("section",{class:"panel"},el("h2",{},"Connexion en ligne"),el("p",{},"La connexion en ligne n'est pas encore activée sur cette version. L'application fonctionne entièrement sur ce téléphone.")));return}
   if(!ME){
-    const tel=el("input",{id:"cTel",type:"tel",inputmode:"tel",autocomplete:"tel",placeholder:"77 000 00 00"});
-    const pin=el("input",{id:"cPin",type:"password",inputmode:"numeric",maxlength:"6",autocomplete:"current-password",placeholder:"6 chiffres"});
-    const nom=el("input",{id:"cNom",type:"text",autocomplete:"name",placeholder:"Ex. Menuiserie Fall"});
-    const status=el("p",{class:"status",role:"status"});
-    const run=async(fn,okMsg)=>{status.className="status";status.textContent="⏳ Un instant…";try{await fn();ME=await cloud.chargerCompte();appliquerCompte();toast(okMsg);renderCompte()}catch(e){status.className="status err";status.textContent=cloud.message(e)}};
-    box.replaceChildren(el("section",{class:"panel form"},el("h2",{},"Se connecter"),
+    box.replaceChildren(el("section",{class:"panel"},el("h2",{},"Se connecter"),
       el("p",{class:"note"},"Avec un compte, vos projets sont sauvegardés en ligne et vous recevez les prix de votre quincaillerie."),
-      el("div",{class:"grid2"},el("div",{class:"field"},el("label",{for:"cTel"},"📱 Numéro de téléphone"),tel),el("div",{class:"field"},el("label",{for:"cPin"},"🔑 Code PIN (6 chiffres)"),pin)),
-      el("div",{class:"actions"},el("button",{type:"button",class:"btn primary",onclick:()=>run(()=>cloud.connecter(tel.value,pin.value),"✅ Connecté")},"Me connecter")),
-      status,
-      el("h2",{style:"margin-top:8px"},"Pas encore de compte ?"),
-      el("div",{class:"field"},el("label",{for:"cNom"},"Votre nom ou celui de l'atelier"),nom),
-      el("div",{class:"actions"},el("button",{type:"button",class:"btn",onclick:()=>run(()=>cloud.inscrire(tel.value,pin.value,nom.value),"✅ Compte créé")},"➕ Créer mon compte")),
-      el("p",{class:"note"},"Choisissez un code PIN facile à retenir pour vous, mais pas votre date de naissance.")));
+      el("div",{class:"actions"},el("button",{type:"button",class:"btn primary",onclick:()=>{modePorte="accueil";ouvrirPorte()}},"🔓 Me connecter ou créer mon compte"))));
     return;
   }
   const p=ME.profil||{},q=ME.quinc,parts=[];
@@ -2078,7 +2136,7 @@ async function renderCompteBase(){
   if(estQuinc()&&q){
     const copy=el("button",{type:"button",class:"btn"},"📋 Copier le code");copy.onclick=async()=>{try{await navigator.clipboard.writeText(q.code);toast("Code copié")}catch(e){toast("Code : "+q.code)}};
     const list=el("div",{class:"cmds"},el("p",{class:"note"},"⏳ Chargement des commandes…"));
-    parts.push(el("section",{class:"panel"},el("h2",{},"📥 Commandes reçues"),list),panneauMesMenuisiers(q));
+    parts.push(el("section",{class:"panel"},el("h2",{},"📥 Commandes reçues"),boutonAlertes(),list),panneauMesMenuisiers(q));
     parts.push(el("section",{class:"panel"},el("h2",{},"🏪 "+q.nom),q.abonnement_jusqu?el("p",{class:"note"},(new Date(q.abonnement_jusqu+"T23:59:59")>=new Date()?"Abonnement valable jusqu'au ":"Abonnement terminé le ")+new Date(q.abonnement_jusqu).toLocaleDateString("fr-FR")):null,el("p",{},"Code à donner à vos menuisiers :"),el("div",{class:"bigprice",style:"letter-spacing:.15em"},q.code),el("div",{class:"actions"},copy,el("a",{class:"btn",href:"#catalogue"},"🏷️ Gérer mes prix")),el("p",{class:"note"},"Chaque menuisier qui entre ce code reçoit vos prix et peut vous envoyer ses commandes.")));
     if(estProprio())parts.push(panneauInviter(q),panneauMesEmployes(q));
     parts.push(moi);

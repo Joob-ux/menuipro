@@ -39,13 +39,11 @@ const MESSAGES = {
 export const message = e => { const m = (e && (e.message || e.error_description)) || String(e); for (const k in MESSAGES) if (m.includes(k)) return MESSAGES[k]; return /^Erreur\s*:/.test(m) ? m : "Erreur : " + m; }; // pas de « Erreur : Erreur : »
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 
-export async function inscrire(tel, pin, nom) {
-  const d = normaliserTel(tel);
-  if (d.length < 9) throw new Error("Numéro de téléphone incomplet.");
-  if (!/^\d{6}$/.test(pin)) throw new Error("Password should be at least 6 characters");
-  return ok(await sb.auth.signUp({ email: emailPour(d), password: pin, options: { data: { telephone: d, nom: (nom || "").trim() } } }));
+// Numéro + code PIN : vérifié par la fonction serveur (5 erreurs = numéro bloqué 15 minutes), jamais directement par Supabase.
+export async function connecter(tel, pin) {
+  await sb.auth.signOut({ scope: "local" }).catch(() => {});
+  await ouvrirSession((await appelQR({ action: "pin", telephone: tel, pin })).jeton);
 }
-export async function connecter(tel, pin) { return ok(await sb.auth.signInWithPassword({ email: emailPour(tel), password: pin })); }
 export async function deconnecter() { await sb.auth.signOut(); }
 export async function session() { if (!sb) return null; const { data } = await sb.auth.getSession(); return data.session; }
 
@@ -85,12 +83,11 @@ export async function annulerCommande(id) { return ok(await sb.rpc("annuler_comm
 // La quincaillerie : liste de ses menuisiers, et retrait d'un menuisier.
 export async function mesMenuisiers() { return ok(await sb.rpc("mes_menuisiers")) || []; }
 export async function retirerMenuisier(id) { return ok(await sb.rpc("retirer_menuisier", { p_user: id })); }
-// Changer son code PIN : on vérifie d'abord l'ancien en se reconnectant avec.
-export async function changerPin(tel, ancien, nouveau) {
-  if (!/^\d{6}$/.test(nouveau)) throw new Error("Password should be at least 6 characters");
-  await connecter(tel, ancien);
-  return ok(await sb.auth.updateUser({ password: nouveau }));
-}
+// Choisir (sans ancien, si le compte n'en a pas) ou changer son code PIN.
+export async function changerPin(ancien, nouveau) { return appelQR({ action: "changer_pin", ancien: ancien || "", nouveau }); }
+// Ferme la session sur tous les autres téléphones (celui-ci reste connecté).
+export async function deconnecterAutres() { ok(await sb.auth.signOut({ scope: "others" })); }
+export async function maCarte() { return ok(await sb.rpc("ma_carte")); }
 export async function changerStatut(id, statut) { return ok(await sb.from("commandes").update({ statut }).eq("id", id)); }
 
 /* ---------- Administration ---------- */
@@ -259,15 +256,22 @@ const ERREURS_QR = {
   carte_inconnue: "Cette carte ne marche plus : une nouvelle carte a été faite. Demandez-la à votre quincaillerie ou à MenuiPro.",
   compte_bloque: "Ce compte est bloqué. Contactez MenuiPro.", trop_inscriptions: "Trop d'inscriptions en ce moment. Réessayez dans une heure.",
   interdit: "Vous ne pouvez pas refaire la carte de ce compte.", compte_inconnu: "Compte introuvable.", non_connecte: "Connectez-vous d'abord.",
-  reserve_menuisier: "Réservé aux menuisiers.", quincaillerie_fermee: "Cette quincaillerie ne prend pas de nouveaux menuisiers en ce moment."
+  reserve_menuisier: "Réservé aux menuisiers.", quincaillerie_fermee: "Cette quincaillerie ne prend pas de nouveaux menuisiers en ce moment.",
+  carte_expiree: "Cette carte a expiré. Entrez votre numéro et votre code PIN, ou demandez une nouvelle carte à votre quincaillerie.",
+  pin_invalide: "Le code PIN a 6 chiffres.", ancien_pin_requis: "Entrez d'abord votre code PIN actuel."
 };
-export const messageQR = e => ERREURS_QR[e && e.code] || ERREURS_QR[e && e.message] || message(e);
+// Code PIN faux ou numéro bloqué : le message dit combien d'essais il reste.
+const messagePin = (code, b) => code === "pin_bloque"
+  ? "Trop d'erreurs : ce numéro est bloqué " + (b.minutes || 15) + " minute" + ((b.minutes || 15) > 1 ? "s" : "") + ". En attendant, utilisez votre carte MenuiPro."
+  : "Numéro ou code PIN incorrect." + (b.restants ? " Encore " + b.restants + " essai" + (b.restants > 1 ? "s" : "") + " avant le blocage." : "");
+export const messageQR = e => ERREURS_QR[e && e.code] || (e && e.code ? e.message : null) || ERREURS_QR[e && e.message] || message(e);
 async function appelQR(body) {
   const { data, error } = await sb.functions.invoke("compte-qr", { body });
   if (error) {
-    let code = error.message;
-    try { code = (await error.context.json()).erreur || code; } catch (e) { /* réponse sans JSON */ }
-    const err = new Error(ERREURS_QR[code] || MESSAGES[code] || ("Erreur : " + code)); err.code = code; throw err;
+    let code = error.message, b = {};
+    try { b = await error.context.json(); code = b.erreur || code; } catch (e) { /* réponse sans JSON */ }
+    const texte = code === "pin_faux" || code === "pin_bloque" ? messagePin(code, b) : (ERREURS_QR[code] || MESSAGES[code] || ("Erreur : " + code));
+    const err = new Error(texte); err.code = code; throw err;
   }
   return data;
 }
@@ -295,3 +299,35 @@ export async function testerLecture(blob, ia) {
   if (!d.lecture) throw Object.assign(new Error(ERREURS_IMAGE.service_google), { code: "service_google" });
   return { lecture: d.lecture, modele: d.modele || "", ia: d.ia || ia, ms: Date.now() - debut };
 }
+
+/* ---------- Alertes de commande sur le téléphone (notifications web push) ---------- */
+const b64VersOctets = b => { const s = atob((b + "===".slice((b.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function appelAlerte(body) {
+  const { data, error } = await sb.functions.invoke("notifier-commande", { body });
+  if (error) { let code = error.message; try { code = (await error.context.json()).erreur || code; } catch (e) { /* sans JSON */ } throw new Error(MESSAGES[code] || ("Erreur : " + code)); }
+  return data;
+}
+export const alertesPossibles = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+export async function alertesActives() {
+  if (!alertesPossibles() || Notification.permission !== "granted") return false;
+  const reg = await navigator.serviceWorker.getRegistration(); const abo = reg && await reg.pushManager.getSubscription();
+  return Boolean(abo);
+}
+export async function activerAlertes() {
+  if (!alertesPossibles()) throw new Error("Ce téléphone ne peut pas recevoir d'alertes. Sur iPhone, ajoutez d'abord MenuiPro à l'écran d'accueil.");
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Alertes refusées. Autorisez les notifications de MenuiPro dans les réglages du navigateur.");
+  const reg = await navigator.serviceWorker.ready;
+  let abo = await reg.pushManager.getSubscription();
+  if (!abo) abo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64VersOctets((await appelAlerte({ action: "cle" })).cle) });
+  const j = abo.toJSON();
+  const { error } = await sb.from("abonnements_push").insert({ endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth });
+  if (error && !/duplicate|unique/i.test(error.message)) throw error;
+  return appelAlerte({ action: "essai" });
+}
+export async function couperAlertes() {
+  const reg = await navigator.serviceWorker.getRegistration(); const abo = reg && await reg.pushManager.getSubscription();
+  if (abo) { await sb.from("abonnements_push").delete().eq("endpoint", abo.endpoint); await abo.unsubscribe(); }
+}
+// Le menuisier vient de commander : la quincaillerie reçoit l'alerte (une seule fois par commande).
+export async function alerterCommande(id) { try { await appelAlerte({ action: "commande", id }); } catch (e) { /* l'alerte est un plus : la commande est déjà partie */ } }

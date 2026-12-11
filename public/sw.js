@@ -26,3 +26,22 @@ self.addEventListener("fetch", e => {
     }));
   }
 });
+
+// Alerte « nouvelle commande » (quincaillerie), même appli fermée.
+self.addEventListener("push", e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { corps: e.data ? e.data.text() : "" }; }
+  e.waitUntil(self.registration.showNotification(d.titre || "MenuiPro", {
+    body: d.corps || "", icon: "/icons/icon-192.png", badge: "/icons/icon-192.png",
+    tag: d.tag || "menuipro", renotify: true, data: { url: d.url || "/" }
+  }));
+});
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const cible = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin);
+  if (cible.origin !== self.location.origin) return; // jamais un autre site
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(fs => {
+    for (const f of fs) if (new URL(f.url).origin === self.location.origin) return f.focus().then(w => w && w.navigate ? w.navigate(cible.href) : w);
+    return self.clients.openWindow(cible.href);
+  }));
+});

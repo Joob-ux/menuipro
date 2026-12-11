@@ -510,3 +510,13 @@ body.verrou>.scanner,body.verrou>.modal-carte{display:flex!important}
 .line.retrait{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 .journal-cat summary{font-weight:700;cursor:pointer;margin-top:4px}
 .line.journal{grid-template-columns:28px minmax(0,1fr)}
+
+/* Chutes de l'atelier */
+.chutes{margin-top:12px;border:1px solid var(--line,#ddd);border-radius:12px;padding:10px 12px}
+.chutes summary{cursor:pointer;font-weight:700}
+.chute-ligne{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}
+.chutes-ajout{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:8px}
+.chutes-ajout label{display:flex;flex-direction:column;font-size:13px;gap:4px}
+.chutes-ajout input{width:90px}
+
+.porte-ou{text-align:center;margin:6px 0;color:var(--muted,#777);font-size:14px}

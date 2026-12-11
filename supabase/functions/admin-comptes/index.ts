@@ -28,6 +28,13 @@ Deno.serve(async (req) => {
 
   const url = Deno.env.get("SUPABASE_URL")!;
   const service = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  // Le mot de passe Supabase est une empreinte du PIN (clé dans la base) ; un nouveau PIN débloque le numéro.
+  const mdpPin = async (tel: string, pin: string) => {
+    const { data, error } = await service.rpc("svc_mdp_pin", { p_tel: tel, p_pin: pin });
+    if (error || !data) throw new Error("erreur_serveur");
+    await service.rpc("svc_debloquer_pin", { p_tel: tel });
+    return String(data);
+  };
 
   // 1. Qui appelle ? Il doit être administrateur.
   const jeton = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
@@ -51,7 +58,7 @@ Deno.serve(async (req) => {
       const nom = String(corps.nom ?? "").trim().slice(0, 80);
       if (nom.length < 2) return json({ erreur: "nom_manquant" }, 400);
       const { data: cree, error } = await service.auth.admin.createUser({
-        email: `${tel}@menuipro.app`, password: pin, email_confirm: true, user_metadata: { telephone: tel, nom },
+        email: `${tel}@menuipro.app`, password: await mdpPin(tel, pin), email_confirm: true, user_metadata: { telephone: tel, nom, pin: true },
       });
       if (error) return json({ erreur: /already|registered|exists/i.test(error.message) ? "deja_inscrit" : error.message }, 400);
       const { error: errConf } = await service.rpc("svc_configurer_compte", { p_user: cree.user.id, p_type: "employe", p_code: q.code });
@@ -68,7 +75,10 @@ Deno.serve(async (req) => {
     if (corps.action === "pin_employe") {
       const pin = String(corps.pin ?? "");
       if (!/^\d{6}$/.test(pin)) return json({ erreur: "pin_invalide" }, 400);
-      res = await service.auth.admin.updateUserById(cible, { password: pin });
+      const { data: ue } = await service.auth.admin.getUserById(cible);
+      const telE = String(ue?.user?.email ?? "").split("@")[0];
+      if (!telE) return json({ erreur: "compte_inconnu" }, 404);
+      res = await service.auth.admin.updateUserById(cible, { password: await mdpPin(telE, pin), user_metadata: { pin: true } });
     } else if (corps.action === "bloquer_employe" || corps.action === "debloquer_employe") {
       res = await service.auth.admin.updateUserById(cible, { ban_duration: corps.action === "bloquer_employe" ? "876000h" : "none" });
     } else if (corps.action === "supprimer_employe") {
@@ -107,7 +117,7 @@ Deno.serve(async (req) => {
   if (corps.action === "pin") {
     const { data: p } = await service.from("profils").select("id").eq("telephone", tel).maybeSingle();
     if (!p) return json({ erreur: "compte_inconnu" }, 404);
-    const { error } = await service.auth.admin.updateUserById(p.id, { password: pin });
+    const { error } = await service.auth.admin.updateUserById(p.id, { password: await mdpPin(tel, pin), user_metadata: { pin: true } });
     if (error) return json({ erreur: error.message }, 400);
     return json({ ok: true, telephone: tel });
   }
@@ -118,7 +128,7 @@ Deno.serve(async (req) => {
     if (!["quincaillerie", "menuisier", "admin", "employe"].includes(type)) return json({ erreur: "type_inconnu" }, 400);
     const nom = String(corps.nom ?? "").trim().slice(0, 80);
     const { data: cree, error } = await service.auth.admin.createUser({
-      email, password: pin || motDePasseInterne(), email_confirm: true, user_metadata: { telephone: tel, nom },
+      email, password: pin ? await mdpPin(tel, pin) : motDePasseInterne(), email_confirm: true, user_metadata: { telephone: tel, nom, pin: Boolean(pin) },
     });
     if (error) return json({ erreur: /already|registered|exists/i.test(error.message) ? "deja_inscrit" : error.message }, 400);
     const { data: conf, error: errConf } = await service.rpc("svc_configurer_compte", {

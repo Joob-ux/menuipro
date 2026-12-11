@@ -3,6 +3,8 @@
 //   « carte »          : clé d'une carte QR → connexion sur ce téléphone
 //   « nouvelle_carte » : nouvelle carte pour soi, pour un de ses menuisiers (quincaillerie) ou pour tout compte (admin) ;
 //                        l'ancienne carte ne marche plus
+//   « pin »            : numéro + code PIN → connexion (5 erreurs = numéro bloqué 15 minutes)
+//   « changer_pin »    : connecté, choisit ou change son code PIN
 // La clé d'une carte (32 octets aléatoires) n'est jamais gardée : la base n'en garde que l'empreinte SHA-256.
 // La connexion passe par un lien magique généré côté serveur (jamais envoyé par e-mail) que l'appli valide (verifyOtp).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -48,7 +50,52 @@ Deno.serve(async (req) => {
     return cle;
   };
 
+  // Mot de passe Supabase dérivé du PIN (la clé reste dans la base) ; le PIN brut n'est jamais stocké.
+  const mdpPin = async (tel: string, pin: string) => {
+    const { data, error } = await service.rpc("svc_mdp_pin", { p_tel: tel, p_pin: pin });
+    if (error || !data) throw new Error("erreur_serveur");
+    return String(data);
+  };
+  const reponsePin = (r: { erreur?: string; restants?: number; minutes?: number }) =>
+    json({ erreur: r.erreur, restants: r.restants ?? null, minutes: r.minutes ?? null }, r.erreur === "pin_bloque" ? 429 : 401);
+
   try {
+    // ---------- Connexion par numéro + code PIN ----------
+    if (action === "pin") {
+      const tel = normaliser(corps.telephone), pin = String(corps.pin ?? "");
+      if (tel.length < 11 || tel.length > 15) return json({ erreur: "telephone_invalide" }, 400);
+      if (!/^\d{6}$/.test(pin)) return json({ erreur: "pin_invalide" }, 400);
+      const { data: r, error } = await service.rpc("svc_verifier_pin", { p_tel: tel, p_pin: pin });
+      if (error) throw new Error(error.message);
+      if (r?.erreur) return reponsePin(r);
+      if (r.migrer) { // ancien compte : le PIN brut devient l'empreinte, l'accès direct à Supabase ne marche plus
+        await service.auth.admin.updateUserById(r.user_id, { password: await mdpPin(tel, pin), user_metadata: { pin: true } });
+      }
+      return json({ ok: true, jeton: await connexion(r.user_id) });
+    }
+
+    // ---------- Choisir ou changer son code PIN (connecté) ----------
+    if (action === "changer_pin") {
+      const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+      const { data: qui, error: errQui } = await service.auth.getUser(jwt);
+      if (errQui || !qui?.user) return json({ erreur: "non_connecte" }, 401);
+      const tel = String(qui.user.email ?? "").split("@")[0];
+      const ancien = String(corps.ancien ?? ""), nouveau = String(corps.nouveau ?? "");
+      if (!/^\d{6}$/.test(nouveau)) return json({ erreur: "pin_invalide" }, 400);
+      if (ancien) {
+        if (!/^\d{6}$/.test(ancien)) return json({ erreur: "pin_faux", restants: null }, 401);
+        const { data: r, error } = await service.rpc("svc_verifier_pin", { p_tel: tel, p_pin: ancien });
+        if (error) throw new Error(error.message);
+        if (r?.erreur) return reponsePin(r);
+        if (r.user_id !== qui.user.id) return json({ erreur: "interdit" }, 403);
+      } else if (qui.user.user_metadata?.pin === true) {
+        return json({ erreur: "ancien_pin_requis" }, 400); // un PIN existe déjà : il faut l'ancien
+      }
+      const { error } = await service.auth.admin.updateUserById(qui.user.id, { password: await mdpPin(tel, nouveau), user_metadata: { pin: true } });
+      if (error) throw new Error(error.message);
+      return json({ ok: true });
+    }
+
     // ---------- Inscription d'un menuisier : nom + numéro, sans code PIN ----------
     if (action === "inscrire") {
       const nom = String(corps.nom ?? "").trim().slice(0, 80);
@@ -86,7 +133,7 @@ Deno.serve(async (req) => {
       const cle = String(corps.cle ?? "");
       if (!/^[A-Za-z0-9_-]{40,60}$/.test(cle)) return json({ erreur: "carte_inconnue" }, 400);
       const { data: id, error } = await service.rpc("svc_lire_carte", { p_empreinte: await empreinte(cle) });
-      if (error) throw new Error(error.message);
+      if (error) return json({ erreur: /carte_expiree/.test(error.message) ? "carte_expiree" : "erreur_serveur" }, /carte_expiree/.test(error.message) ? 410 : 400);
       if (!id) return json({ erreur: "carte_inconnue" }, 404);
       return json({ ok: true, jeton: await connexion(id) });
     }

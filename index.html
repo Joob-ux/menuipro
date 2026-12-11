@@ -93,6 +93,17 @@
       <div class="plan" id="plan"></div>
       <div class="legend" id="sheetInfo"></div>
       <div class="keys" id="keys"></div>
+      <details class="chutes" id="chutesBox">
+        <summary>♻️ Mes chutes : morceaux de ce panneau déjà à l'atelier</summary>
+        <p class="note">Les pièces sont placées d'abord dans vos chutes : vous achetez moins de feuilles.</p>
+        <div id="chutesList"></div>
+        <div class="chutes-ajout">
+          <label>Longueur (cm)<input id="chL" type="number" inputmode="numeric" min="10" max="244"></label>
+          <label>Largeur (cm)<input id="chW" type="number" inputmode="numeric" min="10" max="122"></label>
+          <label>Nombre<input id="chQ" type="number" inputmode="numeric" min="1" max="20" value="1"></label>
+          <button class="btn" type="button" id="chAdd">➕ Ajouter</button>
+        </div>
+      </details>
       <div class="exports">
         <button class="btn primary" id="zipBtn" type="button">📦 Fichiers CNC (toutes les feuilles)</button>
         <button class="btn" id="svgBtn" type="button">⬇️ SVG de cette feuille</button>
