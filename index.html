@@ -48,18 +48,20 @@
     <div class="panel" aria-label="Configurer le meuble">
       <div class="current" id="current"></div>
       <div class="label" data-voix="cotes">Les cotes (en cm)</div>
+      <div class="tailles" id="tailles" role="group" aria-label="Tailles toutes prêtes"></div>
       <div class="dims" id="dims"></div>
       <div class="label" id="optsLabel" data-voix="options">Les options</div>
       <div id="opts" style="display:grid;gap:10px"></div>
       <div class="label">La couleur du mélaminé</div>
       <div class="swatches" id="swatches"></div>
-      <div class="label">Le panneau</div>
-      <div class="field"><label for="panSel">Panneau du caisson</label><select id="panSel"></select></div>
-      <label class="check"><input type="checkbox" id="rot" checked> Pièces tournables (mélaminé uni)</label>
-      <p class="note">Feuilles de 244 × 122 cm, 1 cm de bord retiré. Découpe en guillotine : chaque coupe traverse la feuille.</p>
+      <details class="plus" id="plusOpts">
+        <summary>⚙️ Plus d'options</summary>
+        <div class="field"><label for="panSel">🪵 Panneau du caisson</label><select id="panSel"></select></div>
+        <label class="check"><input type="checkbox" id="rot" checked> 🔄 Pièces tournables (mélaminé uni)</label>
+        <p class="note">Feuilles de 244 × 122 cm, 1 cm de bord retiré. Découpe en guillotine : chaque coupe traverse la feuille.</p>
+      </details>
     </div>
     <div class="kpis" id="kpis"></div>
-    <button class="btn primary suivant" type="button" data-aller="voir">Voir en 3D et la découpe →</button>
   </section>
 
   <!-- Étape 3 : voir le meuble, le plan de découpe et la liste de débit -->
@@ -104,6 +106,8 @@
           <button class="btn" type="button" id="chAdd">➕ Ajouter</button>
         </div>
       </details>
+      <details class="plus" id="cncBox">
+      <summary>🤖 Fichiers pour la machine CNC</summary>
       <div class="exports">
         <button class="btn primary" id="zipBtn" type="button">📦 Fichiers CNC (toutes les feuilles)</button>
         <button class="btn" id="svgBtn" type="button">⬇️ SVG de cette feuille</button>
@@ -111,11 +115,12 @@
       <p class="status" id="expStatus" role="status"></p>
       <details id="expFallback" hidden><summary>Copier le fichier à la main</summary><p class="note" id="expFbNote"></p><textarea class="copy" id="expText" readonly></textarea></details>
       <p class="note">Le pack CNC contient, pour chaque feuille, un fichier DXF et un SVG en millimètres (calques DECOUPE et perçages), plus la liste de débit en CSV. Cotes finies : la compensation de fraise se règle dans le logiciel de la CNC.</p>
+      </details>
     </div>
-    <div class="panel">
-      <h2 data-voix="debit">Liste de débit</h2>
+    <details class="panel plus" id="debitBox">
+      <summary><h2 data-voix="debit">📋 Liste de débit</h2></summary>
       <div class="tablewrap"><table id="debit"></table></div>
-    </div>
+    </details>
     <button class="btn primary suivant" type="button" data-aller="acheter">Liste d'achat →</button>
   </section>
 
@@ -128,8 +133,7 @@
       <div id="artExtra"></div>
       <div class="total"><span>Total matériel</span><b id="buyTotal">—</b></div>
       <div class="actions">
-        <a class="btn primary" id="waBtn" target="_blank" rel="noopener">📲 Commander sur WhatsApp</a>
-        <button class="btn" type="button" id="copyOrder">📋 Copier la commande</button>
+        <button class="btn primary gros" type="button" id="waBtn">📲 Envoyer la commande</button>
       </div>
       <p class="status" id="orderStatus" role="status"></p>
       <textarea class="copy" id="orderText" readonly hidden></textarea>
@@ -144,12 +148,18 @@
     <div class="panel" id="devisPanel">
       <h2 data-voix="devis">💰 Devis pour le client</h2>
       <div class="grid2">
-        <div class="field"><label for="dClient">Nom du client</label><input id="dClient" type="text" autocomplete="off" placeholder="Ex. Mme Ndiaye"></div>
+        <div class="field"><label for="dClient">👤 Nom du client</label><input id="dClient" type="text" autocomplete="off" placeholder="Ex. Mme Ndiaye"></div>
+      </div>
+      <details class="plus" id="devisPlus">
+      <summary>✏️ Téléphone, jours, pose, acompte</summary>
+      <div class="grid2">
         <div class="field"><label for="dTel">Téléphone du client</label><input id="dTel" type="tel" inputmode="tel" autocomplete="off"></div>
         <div class="field"><label for="dJours">Jours de travail</label><input id="dJours" type="number" min="0.5" step="0.5"></div>
         <div class="field"><label for="dPose">Transport et pose (FCFA)</label><input id="dPose" type="number" min="0" step="1000"></div>
         <div class="field"><label for="dAcompte">Acompte à la commande (%)</label><input id="dAcompte" type="number" min="0" max="100" step="10" inputmode="numeric"></div>
       </div>
+      <p class="note">Déjà remplis d'après « Mon atelier ». Changez-les seulement pour ce client.</p>
+      </details>
       <div class="breakdown" id="dBreak"></div>
       <div class="total"><span>Prix pour le client</span><span class="bigprice" id="dPrix">—</span></div>
       <div class="acompte-ligne" id="dAcompteLigne" hidden></div>
@@ -173,22 +183,23 @@
 </div></main>
 
 <main id="v-catalogue" hidden><div class="wrap view">
-  <h2 data-voix="catalogue">🏪 Catalogue et prix de la quincaillerie</h2>
+  <h2 data-voix="catalogue">🏷️ Mes prix</h2>
+  <div class="seg onglets-prix" id="ongletsPrix" role="group" aria-label="Parties des prix"></div>
   <div class="banner" id="roBanner" hidden></div>
   <div class="banner" id="ownBanner" hidden>🔄 Vous êtes la quincaillerie : chaque prix modifié ici est envoyé automatiquement à tous vos menuisiers.</div>
   <div class="banner" id="exBanner" hidden>Ces prix sont des <b>exemples</b>. Remplacez-les par les vrais prix de la quincaillerie avant de faire un devis.</div>
-  <section class="panel"><h2>La quincaillerie</h2>
+  <section class="panel" data-prix="quinc"><h2>🏪 La quincaillerie</h2>
     <div class="grid2">
       <div class="field"><label for="bNom">Nom</label><input id="bNom" type="text" autocomplete="off" placeholder="Ex. Quincaillerie du marché"></div>
       <div class="field"><label for="bWa">Numéro WhatsApp</label><input id="bWa" type="tel" inputmode="tel" autocomplete="off" placeholder="77 000 00 00"></div>
       <div class="field"><label for="bCom">Commune</label><input id="bCom" type="text" autocomplete="off" placeholder="Ex. Pikine"></div>
     </div>
   </section>
-  <section class="panel"><h2>Panneaux (prix de la feuille 244 × 122)</h2>
+  <section class="panel" data-prix="pan"><h2>🪵 Panneaux (prix de la feuille 244 × 122)</h2>
     <div class="tablewrap"><table class="ptable" id="panTable"></table></div>
     <div class="actions"><button class="btn" type="button" id="addPan">➕ Ajouter un panneau</button></div>
   </section>
-  <section class="panel"><h2>🛍️ Mes accessoires et articles</h2>
+  <section class="panel" data-prix="art"><h2>🛍️ Mes accessoires et articles</h2>
     <p class="note">C'est vous qui ajoutez vos accessoires (charnières, vis, poignées, coulisses…) et vos prix. L'appli compte les quantités pour chaque meuble ; vos prix s'affichent chez tous vos menuisiers.</p>
     <div class="art-perso" id="persoTable"></div>
     <p class="note" id="persoVide">Aucun article pour l'instant.</p>
@@ -212,6 +223,7 @@
       <div class="field"><label for="aMarge">Marge sur le devis (%)</label><input id="aMarge" type="number" min="0" max="200" step="1"></div>
       <div class="field"><label for="aValid">Devis valable (jours)</label><input id="aValid" type="number" min="1" max="90" step="1"></div>
       <div class="field"><label for="aAcompte">Acompte demandé (%)</label><input id="aAcompte" type="number" min="0" max="100" step="10" inputmode="numeric"></div>
+      <div class="field"><label for="aPose">Transport et pose habituels (FCFA)</label><input id="aPose" type="number" min="0" step="1000"></div>
       <div class="field"><label for="aKerf">Trait de scie (mm)</label><input id="aKerf" type="number" min="0" max="10" step="0.5"></div>
     </div>
     <p class="note">Ces réglages apparaissent sur chaque devis. Ils restent enregistrés sur ce téléphone.</p>
@@ -219,7 +231,9 @@
   <section class="panel form">
     <h2>🔊 Guide vocal</h2>
     <div class="seg" id="aVoix" role="group" aria-label="Langue du guide vocal"></div>
-    <p class="note">Touchez 🔊 à côté d'un titre pour écouter l'explication.</p>
+    <div class="label">Lire chaque étape à voix haute</div>
+    <div class="seg" id="aVoixAuto" role="group" aria-label="Lecture automatique des étapes"></div>
+    <p class="note">Touchez 🔊 à côté d'un titre pour réécouter l'explication.</p>
   </section>
 </div></main>
 

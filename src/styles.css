@@ -520,3 +520,22 @@ body.verrou>.scanner,body.verrou>.modal-carte{display:flex!important}
 .chutes-ajout input{width:90px}
 
 .porte-ou{text-align:center;margin:6px 0;color:var(--muted,#777);font-size:14px}
+/* ----- Simplifications (déc. 2026) : gros boutons, options repliées, tailles toutes prêtes ----- */
+.btn{min-height:48px;padding:10px 14px;font-size:16px}
+.btn.primary{font-size:17px}
+.btn.gros{width:100%;min-height:58px;font-size:18px;justify-content:center}
+.seg button{min-height:46px;font-size:16px}
+.etp{font-size:13px}.etp .ic{font-size:26px}
+details.plus{border:2px dashed var(--line);border-radius:12px;padding:8px 12px;margin-top:12px}
+details.plus>summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center;gap:6px;list-style:none}
+details.plus>summary::-webkit-details-marker{display:none}
+details.plus>summary::after{content:"▾";margin-left:auto;color:var(--muted)}
+details.plus[open]>summary::after{content:"▴"}
+details.plus[open]>summary{margin-bottom:8px}
+details.panel.plus{border-style:solid}
+details.panel.plus>summary h2{margin:0;display:inline}
+.tailles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 10px}
+.taille{display:flex;flex-direction:column;align-items:center;gap:2px;border:2px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:10px 4px;font:inherit;cursor:pointer;min-height:58px}
+.taille b{font-size:16px}.taille span{font-size:13px;color:var(--muted)}
+.taille[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.onglets-prix{margin:6px 0 12px}

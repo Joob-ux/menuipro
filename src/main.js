@@ -34,7 +34,7 @@ const modeleActif=()=>st.modele&&st.modele.recette===st.id?st.modele:null;
 const nomMeuble=r=>{const m=modeleActif();return m&&(!r||r.id===st.id)?m.nom:(r||R(st.id)).nom};
 
 let VUE=null,RESTAURE=false,PROF=-1,tNoter=0; // écran affiché et historique (bouton retour, plus bas)
-let st={id:"armoire-2",per:{},color:0,kerf:4,ep:18,panneau:"mela18",rot:true,room:null,etape:"choisir",dv:{client:"",tel:"",jours:null,pose:0},projId:null};
+let st={id:"armoire-2",per:{},color:0,kerf:4,ep:18,panneau:"mela18",rot:true,room:null,etape:"choisir",dv:{client:"",tel:"",jours:null,pose:null},projId:null};
 try{const s=JSON.parse(localStorage.getItem("menuipro-v2")||"null");if(s&&R(s.id))st={...st,...s}}catch(e){}
 const save=()=>{try{localStorage.setItem("menuipro-v2",JSON.stringify(st))}catch(e){}};
 function cfg(){const r=R(st.id);if(!st.per[r.id]){const o={};r.opts.forEach(x=>o[x.k]=x.def);st.per[r.id]={L:r.dims[0],H:r.dims[1],P:r.dims[2],o}}const c=st.per[r.id];r.opts.forEach(x=>{if(c.o[x.k]===undefined)c.o[x.k]=x.def});return c}
@@ -87,11 +87,18 @@ function retourFamilles(){return el("button",{type:"button",class:"btn",onclick:
 $("search").addEventListener("input",e=>{query=e.target.value;renderCatalog()});
 
 /* ----- Étapes du parcours Concevoir ----- */
-const ETAPES=[["choisir","🧩","Choisir"],["regler","📏","Régler"],["voir","🧊","3D"],["acheter","🛒","Acheter"],["devis","💰","Devis"]];
+// « Régler » et « Voir » ne font qu'un écran : le meuble en 3D en haut, les cotes dessous, puis la découpe.
+const ETAPES=[["choisir","🧩","Choisir"],["regler","🧊","Mon meuble"],["acheter","🛒","Acheter"],["devis","💰","Devis"]];
+const VOIX_ETAPE={choisir:"choisir",regler:"vue3d",acheter:"achat",devis:"devis"},ETAPES_LUES=new Set();
+(()=>{const s3=document.querySelector('#v-concevoir .etape[data-etape="voir"] .panel'),reg=document.querySelector('#v-concevoir .etape[data-etape="regler"]');if(s3&&reg)reg.prepend(s3)})();
 function setEtape(e,sansDefil){
+  if(e==="voir")e="regler";
   if(!ETAPES.find(x=>x[0]===e))e="choisir";
   st.etape=e;save();
-  document.querySelectorAll("#v-concevoir .etape").forEach(n=>n.hidden=n.dataset.etape!==e);
+  document.querySelectorAll("#v-concevoir .etape").forEach(n=>n.hidden=!(n.dataset.etape===e||(e==="regler"&&n.dataset.etape==="voir")));
+  $("etapes").style.setProperty("--nav-n",ETAPES.length);
+  // Guide vocal : chaque étape est lue une fois, quand le menuisier y arrive en touchant l'écran.
+  if(!sansDefil&&AT.voixAuto!==false&&!ETAPES_LUES.has(e)){ETAPES_LUES.add(e);parler(VOIX_ETAPE[e])}
   $("etapes").replaceChildren(...ETAPES.map(([k,ic,l],i)=>el("button",{type:"button",class:"etp","aria-current":k===e?"step":"false",onclick:()=>setEtape(k)},el("span",{class:"ic","aria-hidden":"true"},ic),el("span",{},(i+1)+". "+l))));
   majBarPrix();
   if(!sansDefil)window.scrollTo(0,0);
@@ -138,6 +145,7 @@ function renderControls(){
   const mod=modeleActif();
   $("current").replaceChildren(el("span",{class:"e","aria-hidden":"true"},r.e),el("div",{},el("b",{},mod?mod.nom:r.nom),el("div",{class:"note"},mod?r.nom:r.cat)));
   const labels=libellesCotes(r);
+  renderTailles(r,c);
   $("dims").replaceChildren(...["L","H","P"].map((k,i)=>{const inp=el("input",{id:"d"+k,type:"number",inputmode:"numeric",min:String((r.dimMin||[10,10,10])[i]),max:"2000"});
     // Cote fixe (ex. caissons de cuisine : 82 cm de haut, 46 cm de profondeur) : affichée, non modifiable.
     if(r.fixes&&r.fixes[i]){c[k]=r.dims[i];inp.readOnly=true;inp.classList.add("fixe")}
@@ -187,6 +195,18 @@ function renderControls(){
   }),...(r.resume?[el("p",{class:"resume-meuble",id:"resumeMeuble"})]:[]));
   $("swatches").replaceChildren(...COLORS.map(([n,col],i)=>el("button",{type:"button",class:"sw",title:n,"aria-label":n,"aria-pressed":String(st.color===i),style:"background:"+col,onclick:()=>{st.color=i;save();renderControls();update3D(lastCtx)}})));
   renderPanSel();$("rot").checked=st.rot;
+}
+// Tailles toutes prêtes : petite, normale, grande (largeur seulement, hauteur et profondeur gardées).
+function taillesPretes(r){
+  if(r.dessin||r.importe||(r.fixes&&r.fixes[0]))return [];
+  const mn=(r.dimMin||[10,10,10])[0],L=r.dims[0],arr=v=>Math.max(mn,Math.round(v/10)*10);
+  const t=[["Petit",arr(L*0.75)],["Normal",L],["Grand",arr(L*1.25)]].filter((x,i,a)=>a.findIndex(y=>y[1]===x[1])===i);
+  return t.length>1?t.map(([n,l])=>({n,L:l,H:r.dims[1],P:r.dims[2]})):[];
+}
+function renderTailles(r,c){
+  const box=$("tailles");if(!box)return;
+  const t=taillesPretes(r);box.hidden=!t.length;
+  box.replaceChildren(...t.map(x=>el("button",{type:"button",class:"taille","aria-pressed":String(c.L===x.L&&c.H===x.H&&c.P===x.P),onclick:()=>{c.L=x.L;c.H=x.H;c.P=x.P;save();renderControls();compute()}},el("b",{},x.n),el("span",{},x.L+" × "+x.H+" × "+x.P))));
 }
 function renderPanSel(){
   const opts=CAT.panneaux.filter(x=>!x.dos);
@@ -403,12 +423,12 @@ function renderKit(ctx){
   $("buy").replaceChildren(...bl.lines.map(l=>el("div",{class:"line"},el("span",{class:"e","aria-hidden":"true"},l.e),el("div",{},el("b",{},l.label),el("span",{},l.detail)),l.total!=null?el("span",{class:"pr"},fmt(l.total)+" F"):el("span",{class:"pr q"},"prix ?"))));
   $("buyTotal").textContent=bl.total?fmt(bl.total)+" FCFA":"—";
   const ban=$("buyBanner");
-  if(bl.missing){ban.hidden=false;ban.replaceChildren(document.createTextNode(bl.missing+" article"+(bl.missing>1?"s":"")+" sans prix. "),(peutModifierPrix()?el("a",{href:"#catalogue"},"Compléter le catalogue"):document.createTextNode(ME&&ME.quinc?"Demandez à "+ME.quinc.nom+" de les ajouter.":"Rejoignez votre quincaillerie (onglet Compte) pour avoir ses prix.")),document.createTextNode(CAT.exemple?" · Les prix actuels sont des exemples.":""),...(!CAT.exemple&&!lectureSeule()?[el("button",{type:"button",class:"btn",style:"margin-top:8px;display:block",onclick:essayerExemple},"🧪 Essayer avec des prix d'exemple")]:[]))}
-  else if(CAT.exemple){ban.hidden=false;ban.textContent=peutModifierPrix()?"Prix d'exemple : remplacez-les par ceux de la quincaillerie (onglet Catalogue).":"Prix d'exemple : les vrais prix arriveront de votre quincaillerie."}
+  if(bl.missing){ban.hidden=false;ban.replaceChildren(document.createTextNode(bl.missing+" article"+(bl.missing>1?"s":"")+" sans prix. "),(peutModifierPrix()?el("a",{href:"#catalogue"},"Compléter mes prix"):document.createTextNode(ME&&ME.quinc?"Demandez à "+ME.quinc.nom+" de les ajouter.":"Rejoignez votre quincaillerie (onglet Compte) pour avoir ses prix.")),document.createTextNode(CAT.exemple?" · Les prix actuels sont des exemples.":""),...(!CAT.exemple&&!lectureSeule()?[el("button",{type:"button",class:"btn",style:"margin-top:8px;display:block",onclick:essayerExemple},"🧪 Essayer avec des prix d'exemple")]:[]))}
+  else if(CAT.exemple){ban.hidden=false;ban.textContent=peutModifierPrix()?"Prix d'exemple : remplacez-les par ceux de la quincaillerie (onglet Mes prix).":"Prix d'exemple : les vrais prix arriveront de votre quincaillerie."}
   else ban.hidden=true;
-  const txt=orderText(),digits=waDigits(CAT.boutique.wa);
-  $("waBtn").href="https://wa.me/"+(digits||"")+"?text="+encodeURIComponent(txt);
-  $("waBtn").textContent="📲 Commander"+(CAT.boutique.nom?" chez "+CAT.boutique.nom:" sur WhatsApp");
+  const txt=orderText(),mode=modeCommande(),b=$("waBtn");
+  b.dataset.mode=mode;
+  b.textContent=mode==="app"?"📦 Envoyer la commande à "+ME.quinc.nom:mode==="wa"?"📲 Envoyer la commande"+(CAT.boutique.nom?" à "+CAT.boutique.nom:"")+" (WhatsApp)":"📋 Copier la commande";
   $("orderText").value=txt;
   if(bl.hc.tourillon)tools.push(["🪛","Mèche 8 mm + butée","tourillons, prof. 15 mm"]);
   if(bl.hc.vis)tools.push(["🪛","Mèche 4 mm + fraise","vis d'assemblage"]);
@@ -427,8 +447,14 @@ async function copyText(text,statusEl,ta){
   try{await navigator.clipboard.writeText(text);statusEl.className="status ok";statusEl.textContent="✅ Copié. Collez-le dans WhatsApp.";ta.hidden=true}
   catch(e){ta.hidden=false;ta.value=text;ta.focus();ta.select();statusEl.className="status";statusEl.textContent="Texte sélectionné : copiez-le avec le menu du téléphone."}
 }
-$("copyOrder").onclick=()=>{copyText(orderText(),$("orderStatus"),$("orderText"));enregistrerCommande()};
-$("waBtn").addEventListener("click",()=>enregistrerCommande());
+// Un seul bouton : dans l'appli si le menuisier a sa quincaillerie, sinon WhatsApp, sinon copie du texte.
+function modeCommande(){return cloud.actif&&ME&&ME.quinc&&!estQuinc()?"app":waDigits(CAT.boutique.wa)?"wa":"copie"}
+$("waBtn").onclick=()=>{
+  const mode=modeCommande(),txt=orderText();
+  if(mode==="app")return enregistrerCommande(true);
+  if(mode==="wa"){window.open("https://wa.me/"+waDigits(CAT.boutique.wa)+"?text="+encodeURIComponent(txt),"_blank","noopener");return}
+  copyText(txt,$("orderStatus"),$("orderText"));
+};
 
 /* ----- Devis ----- */
 function estimateDays(ctx){
@@ -437,15 +463,16 @@ function estimateDays(ctx){
   const h=2+pieces*0.3+holes*0.02+drawers*1+doors*0.4;
   return Math.max(0.5,Math.ceil(h/8*2)/2);
 }
+const poseDe=dv=>dv&&dv.pose!=null&&dv.pose!==""?(+dv.pose||0):(+AT.pose||0);
 function devisCalc(){
-  const dv=st.dv,jours=dv.jours??(lastCtx?estimateDays(lastCtx):1),mat=lastBuy.total,mo=jours*(+AT.jour||0),pose=+dv.pose||0;
+  const dv=st.dv,jours=dv.jours??(lastCtx?estimateDays(lastCtx):1),mat=lastBuy.total,mo=jours*(+AT.jour||0),pose=poseDe(dv);
   const sub=mat+mo+pose,marge=sub*(+AT.marge||0)/100,prix=Math.ceil((sub+marge)/500)*500;
   return {jours,mat,mo,pose,marge,prix};
 }
 function renderDevis(){
   const d=devisCalc(),dv=st.dv;
   const set=(id,v)=>{const e=$(id);if(document.activeElement!==e)e.value=v};
-  set("dClient",dv.client);set("dTel",dv.tel);set("dJours",d.jours);set("dPose",dv.pose||"");set("dAcompte",pctAcompte());
+  set("dClient",dv.client);set("dTel",dv.tel);set("dJours",d.jours);set("dPose",dv.pose??"");$("dPose").placeholder=AT.pose?fmt(AT.pose)+" (atelier)":"0";set("dAcompte",pctAcompte());
   const rows=[["Matériel",fmt(d.mat)+" F"+(lastBuy.missing?" (incomplet)":"")],["Main-d'œuvre : "+String(d.jours).replace(".",",")+" j × "+(AT.jour?fmt(AT.jour)+" F":"tarif à régler"),fmt(d.mo)+" F"],["Transport et pose",fmt(d.pose)+" F"],["Marge "+(AT.marge||0)+" %",fmt(d.marge)+" F"]];
   $("dBreak").replaceChildren(...rows.map(([a,b])=>el("div",{},el("span",{},a),el("span",{},b))),...(!AT.jour?[el("a",{href:"#atelier",class:"note"},"⚙️ Réglez votre prix de journée dans « Mon atelier »")]:[]));
   $("dPrix").textContent=d.prix?fmt(d.prix)+" FCFA":"—";
@@ -456,7 +483,7 @@ function renderDevis(){
 }
 // Pourcentage d'acompte : celui du devis, sinon celui de l'atelier (50 % par défaut).
 function pctAcompte(){return st.dv.acompte??AT.acompte??50}
-[["dClient","client"],["dTel","tel"],["dJours","jours"],["dPose","pose"],["dAcompte","acompte"]].forEach(([id,k])=>$(id).addEventListener("input",e=>{const v=e.target.value;st.dv[k]=k==="jours"?(v===""?null:parseFloat(v)):k==="pose"?(parseFloat(v)||0):k==="acompte"?(v===""?null:Math.max(0,Math.min(100,parseFloat(v)||0))):v;save();renderDevis()}));
+[["dClient","client"],["dTel","tel"],["dJours","jours"],["dPose","pose"],["dAcompte","acompte"]].forEach(([id,k])=>$(id).addEventListener("input",e=>{const v=e.target.value;st.dv[k]=k==="jours"?(v===""?null:parseFloat(v)):k==="pose"?(v===""?null:(parseFloat(v)||0)):k==="acompte"?(v===""?null:Math.max(0,Math.min(100,parseFloat(v)||0))):v;save();renderDevis()}));
 function projetCourant(){return PROJ.find(x=>x.id===st.projId)}
 function devisText(){
   const d=devisCalc(),r=R(st.id),pr=projetCourant(),num=pr&&pr.fin&&pr.fin.devis,ac=acompteDu(d.prix,pctAcompte());
@@ -644,7 +671,7 @@ async function factureImage(pr,sEl,hote){
   c.fillStyle=DOC.gris;c.font=police(700,26);c.fillText("DÉSIGNATION",80,y+40);c.fillText("QTÉ",W-370,y+40);c.textAlign="right";c.fillText("MONTANT",W-80,y+40);c.textAlign="left";
   y+=110;c.fillStyle=DOC.encre;c.font=police(700,36);c.fillText(ds.nom,80,y);c.fillText("1",W-360,y);c.textAlign="right";c.fillText(fmt(pr.prix)+" F",W-80,y);c.textAlign="left";
   c.font=police(400,28);c.fillStyle=DOC.gris;y+=44;
-  [ds.dims,ds.opts,ds.couleur,pr.dv&&+pr.dv.pose?"Fabrication, transport et pose compris":"Fabrication comprise"].filter(Boolean).forEach(t=>wrapText(c,t,W-520).forEach(l=>{c.fillText(l,80,y);y+=38}));
+  [ds.dims,ds.opts,ds.couleur,pr.dv&&poseDe(pr.dv)?"Fabrication, transport et pose compris":"Fabrication comprise"].filter(Boolean).forEach(t=>wrapText(c,t,W-520).forEach(l=>{c.fillText(l,80,y);y+=38}));
   y+=20;c.strokeStyle=DOC.gris;c.lineWidth=2;c.beginPath();c.moveTo(60,y);c.lineTo(W-60,y);c.stroke();
   y+=60;c.fillStyle=DOC.encre;c.font=police(700,40);c.fillText("Total",80,y);c.textAlign="right";c.fillText(fmt(pr.prix)+" FCFA",W-80,y);c.textAlign="left";
   // Paiements reçus
@@ -723,10 +750,18 @@ function openProject(pr){
   st.id=pr.recipe;st.per[pr.recipe]=JSON.parse(JSON.stringify(pr.cfg));st.color=pr.color;st.panneau=pr.panneau;st.dv={...pr.dv};st.projId=pr.id;openState=false;sel=0;save();
   go("concevoir");renderCatalog();renderControls();compute(true);setEtape("regler");
 }
-$("newProj").onclick=()=>{st.projId=null;st.dv={client:"",tel:"",jours:null,pose:0};st.room=null;save();go("concevoir");renderCatalog();renderControls();compute(true);setEtape("choisir")};
+$("newProj").onclick=()=>{st.projId=null;st.dv={client:"",tel:"",jours:null,pose:null};st.room=null;save();go("concevoir");renderCatalog();renderControls();compute(true);setEtape("choisir")};
 
 /* ----- Écran Catalogue ----- */
+// « Mes prix » : panneaux, accessoires et quincaillerie, une partie à la fois.
+let partiePrix="pan";
+function ongletsPrix(){
+  const parts=[["pan","🪵 Panneaux"],["art","🛍️ Accessoires"],["quinc","🏪 Quincaillerie"]];
+  $("ongletsPrix").replaceChildren(...parts.map(([k,l])=>el("button",{type:"button","aria-pressed":String(partiePrix===k),onclick:()=>{partiePrix=k;ongletsPrix()}},l)));
+  document.querySelectorAll("#v-catalogue [data-prix]").forEach(n=>n.hidden=n.dataset.prix!==partiePrix);
+}
 function renderCatalogue(){
+  ongletsPrix();
   $("exBanner").hidden=!CAT.exemple||lectureSeule();
   [["bNom","nom"],["bWa","wa"],["bCom","commune"]].forEach(([id,k])=>$(id).value=CAT.boutique[k]||"");
   const pin=(v,on)=>{const i=el("input",{type:"number",min:"0",step:"500",inputmode:"numeric"});i.value=v||"";i.addEventListener("input",e=>{on(parseFloat(e.target.value)||0);CAT.exemple=false;saveCat();$("exBanner").hidden=true});return i};
@@ -822,20 +857,21 @@ function essayerExemple(){remplirExemple();if(!+AT.jour){AT.jour=EX_JOUR;saveAt(
 let resetArmed=false;$("resetCat").onclick=()=>{if(!resetArmed){resetArmed=true;$("resetCat").textContent="Touchez encore pour tout remettre à zéro";return}resetArmed=false;$("resetCat").textContent="↺ Remettre les prix à zéro";CAT.panneaux.forEach(p=>p.prix=0);CAT.sections.forEach(x=>x.prix=0);CAT.prix={};CAT.articles.forEach(a=>a.prix=0);CAT.exemple=false;saveCat();renderCatalogue()};
 
 /* ----- Écran Mon atelier ----- */
-function renderAtelier(){[["aNom","nom"],["aTel","tel"],["aJour","jour"],["aMarge","marge"],["aValid","valid"],["aAcompte","acompte"]].forEach(([id,k])=>$(id).value=AT[k]??(k==="acompte"?50:""));$("aKerf").value=st.kerf;
+function renderAtelier(){[["aNom","nom"],["aTel","tel"],["aJour","jour"],["aMarge","marge"],["aValid","valid"],["aAcompte","acompte"],["aPose","pose"]].forEach(([id,k])=>$(id).value=AT[k]??(k==="acompte"?50:""));$("aKerf").value=st.kerf;
   const mode=AT.voix||"wo";
   $("aVoix").replaceChildren(...[["wo","🇸🇳 Wolof"],["fr","🇫🇷 Français"],["non","🔇 Aucune"]].map(([k,l])=>el("button",{type:"button","aria-pressed":String(mode===k),onclick:()=>{AT.voix=k;saveAt();appliquerVoix();renderAtelier();if(k!=="non")parler("atelier")}},l)));
+  $("aVoixAuto").replaceChildren(...[[true,"🔊 Oui"],[false,"🔇 Non"]].map(([v,l])=>el("button",{type:"button","aria-pressed":String((AT.voixAuto!==false)===v),onclick:()=>{AT.voixAuto=v;saveAt();renderAtelier()}},l)));
 }
 /* ----- Guide vocal ----- */
 function appliquerVoix(){document.body.classList.toggle("sans-voix",(AT.voix||"wo")==="non")}
 document.querySelectorAll("[data-voix]").forEach(n=>n.append(boutonVoix(n.dataset.voix,el)));
 appliquerVoix();chargerVoix();
-[["aNom","nom"],["aTel","tel"],["aJour","jour"],["aMarge","marge"],["aValid","valid"],["aAcompte","acompte"]].forEach(([id,k])=>$(id).addEventListener("input",e=>{AT[k]=["jour","marge","valid","acompte"].includes(k)?(parseFloat(e.target.value)||0):e.target.value;saveAt()}));
+[["aNom","nom"],["aTel","tel"],["aJour","jour"],["aMarge","marge"],["aValid","valid"],["aAcompte","acompte"],["aPose","pose"]].forEach(([id,k])=>$(id).addEventListener("input",e=>{AT[k]=["jour","marge","valid","acompte","pose"].includes(k)?(parseFloat(e.target.value)||0):e.target.value;saveAt()}));
 $("aKerf").addEventListener("input",e=>{st.kerf=parseFloat(e.target.value)||0;save()});
 
 /* ----- Navigation ----- */
 // [vue, icône, libellé, libellé court (téléphone)]
-const VIEWS=[["concevoir","🪚","Concevoir","Concevoir"],["projets","📁","Mes projets","Projets"],["catalogue","🏪","Catalogue & prix","Prix"],["atelier","⚙️","Mon atelier","Atelier"],["compte","👤","Compte","Compte"]];
+const VIEWS=[["concevoir","🪚","Concevoir","Concevoir"],["projets","📁","Mes projets","Projets"],["catalogue","🏷️","Mes prix","Prix"],["atelier","⚙️","Mon atelier","Atelier"],["compte","👤","Compte","Compte"]];
 function go(v){show(v)}
 // Onglets autorisés selon le compte : chacun ne voit que ce qui le concerne.
 //  - Quincaillerie : ses commandes et menuisiers (Compte), ses prix (Catalogue). Pas de conception.
@@ -844,7 +880,7 @@ function go(v){show(v)}
 const VUES_ROLE={
   quincaillerie:{vues:["compte","catalogue"],accueil:"compte",libelles:{compte:["📥","Commandes & menuisiers","Commandes"],catalogue:["🏷️","Mes prix","Mes prix"]}},
   admin:{vues:["compte","concevoir","projets"],accueil:"compte",libelles:{compte:["🛡️","Console","Console"],concevoir:["🪚","Démo","Démo"]}},
-  menuisier:{vues:["concevoir","projets","catalogue","atelier","compte"],accueil:"concevoir",libelles:{catalogue:["🏷️","Prix de ma quincaillerie","Prix"]}}
+  menuisier:{vues:["concevoir","projets","catalogue","atelier","compte"],accueil:"concevoir",libelles:{catalogue:["🏷️","Mes prix","Prix"]}}
 };
 // Sans réseau, ME n'est pas chargé : on reprend le rôle mémorisé à la dernière connexion.
 function roleCourant(){
@@ -931,7 +967,8 @@ window.addEventListener("popstate",ev=>{
 $("btnRetour").addEventListener("click",retour);
 // Bas de chaque étape : « ← étape précédente » à côté de « suivant ».
 document.querySelectorAll("#v-concevoir .etape").forEach(sec=>{
-  const i=ETAPES.findIndex(x=>x[0]===sec.dataset.etape);if(i<1)return;
+  if(sec.dataset.etape==="regler")return; // « Mon meuble » continue dans la partie découpe, qui porte le pied
+  const i=ETAPES.findIndex(x=>x[0]===(sec.dataset.etape==="voir"?"regler":sec.dataset.etape));if(i<1)return;
   const [k,ic,l]=ETAPES[i-1],b=el("button",{type:"button",class:"btn retour-etape",onclick:()=>setEtape(k)},"← "+ic+" "+l);
   const suiv=sec.querySelector(":scope > .suivant"),pied=el("div",{class:"pied-etape"});
   if(suiv){suiv.replaceWith(pied);pied.append(b,suiv)}else{sec.append(pied);pied.append(b)}
@@ -2063,9 +2100,9 @@ function pousserAtelier(){
 }
 async function pousserProjet(pr){const id=await cloud.sauverProjet(pr);pr.cloudId=id;saveProj();return id}
 let derniereCommande="";
-function enregistrerCommande(){
+function enregistrerCommande(direct){
   if(!cloud.actif||!ME||!ME.quinc||estQuinc()||!lastCtx)return;
-  const txt=orderText();if(txt===derniereCommande)return;derniereCommande=txt;
+  const txt=orderText();if(txt===derniereCommande){if(direct)toast("✅ Cette commande est déjà envoyée à "+ME.quinc.nom);return}derniereCommande=txt;
   const pr=PROJ.find(x=>x.id===st.projId);
   cloud.envoyerCommande({quincaillerie_id:ME.quinc.id,projet_id:pr&&pr.cloudId||null,meuble:(nomMeuble()+" "+dimsText()).slice(0,200),lignes:lastBuy.lines.map(l=>({article:l.label,detail:l.detail,total:l.total,...(l.pu?{qte:l.qte,pu:Math.round(l.pu)}:{})})),total:lastBuy.total?Math.round(lastBuy.total):null})
     .then(r=>{if(r&&r.id){const v=lireVu();v[r.id]=cleSuivi(r);ecrireVu(v);cloud.alerterCommande(r.id)}toast("📦 Commande envoyée à "+ME.quinc.nom+" : sa réponse arrivera dans « Compte »")}).catch(e=>{derniereCommande="";toast(cloud.message(e),true)});
