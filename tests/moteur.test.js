@@ -68,6 +68,20 @@ describe("Cas de référence menuisier", () => {
     const ctx = build(r, { etageres: 3, penderie: 0, tiroirs: 0 });
     expect(ctx.hw.charn.qty).toBe(8);
   });
+  it("armoire 6 battants 270 cm : 6 portes, 3 colonnes ; miroir dans la liste d'achat", () => {
+    const r = RECIPES.find(x => x.id === "armoire-2");
+    const ctx = buildRecipe(r.id, { L: 2700, H: 2200, P: 600, ep: 18 }, { type: "battantes", portes: 6, etageres: 4, penderie: 1, tiroirs: 0, miroir: 1 });
+    expect(ctx.parts.filter(p => /· Porte \d/.test(p.name)).reduce((n, p) => n + p.qty, 0)).toBe(6);
+    expect(ctx.hw.miroir.qty).toBeGreaterThan(0);
+  });
+  it("armoire 3 portes coulissantes : 3 portes, 3 kits de galets, portes dans la largeur", () => {
+    const r = RECIPES.find(x => x.id === "armoire-2");
+    const ctx = buildRecipe(r.id, { L: 2700, H: 2200, P: 620, ep: 18 }, { type: "coulissantes", portesCoul: 3, etageres: 4, penderie: 1, miroir: 0 });
+    const pc = ctx.parts.filter(p => p.name.startsWith("Porte coulissante"));
+    expect(pc.reduce((n, p) => n + p.qty, 0)).toBe(3);
+    expect(ctx.hw.galets.qty).toBe(3);
+    expect(ctx.hw.miroir).toBeFalsy();
+  });
   it("lit 160 × 200 : chant des côtés sur toute la longueur", () => {
     const r = RECIPES.find(x => x.id === "lit-double");
     const ctx = build(r, {});

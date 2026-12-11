@@ -546,3 +546,4 @@ details.panel.plus>summary h2{margin:0;display:inline}
 .tete-choix[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .autres-btn{border:2px dashed var(--line);background:transparent;color:var(--ink);border-radius:12px;padding:8px 10px;font:inherit;font-size:15px;font-weight:700;cursor:pointer;min-height:48px}
 details.plus-choix{margin-top:2px}
+.sous-familles{grid-column:1/-1}

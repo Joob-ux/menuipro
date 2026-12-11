@@ -168,16 +168,18 @@ export function portes(ctx, r, o, nm) {
   const E = ctx.E, n = o.n, type = o.type || "battante";
   const X = r.x - E / 2 + G / 2, W = r.w + E - G, Y = r.y - E / 2 + G / 2, Hh = r.h + E - G, z = r.z + r.d;
   if (type === "coulissante" || type === "coulissante-vitree") {
-    const w = (W + 40) / 2;
-    [0, 1].forEach(i => {
-      const box = [X + i * (W - w), Y, z + (i ? 0 : E + 4), w, Hh, type === "coulissante" ? E : 6];
-      if (type === "coulissante") add(ctx, nm + "Porte coulissante " + (i + 1), "caisson", box, { edge: 2 * (w + Hh), flags: { slide: i ? -1 : 1, travel: w * 0.75 } });
-      else add3d(ctx, "glass", box, { slide: i ? -1 : 1, travel: w * 0.75 });
+    // 2 ou 3 portes sur 2 rails, qui se recouvrent de 4 cm ; la porte du milieu (si 3) est sur le rail de devant.
+    const nc = Math.max(2, Math.min(3, n || 2)), w = (W + 40 * (nc - 1)) / nc;
+    Array.from({ length: nc }, (_, i) => i).forEach(i => {
+      const devant = nc === 3 ? i === 1 : i === 0, box = [X + i * (W - w) / (nc - 1), Y, z + (devant ? E + 4 : 0), w, Hh, type === "coulissante" ? E : 6];
+      const sens = i < (nc - 1) / 2 ? 1 : -1;
+      if (type === "coulissante") add(ctx, nm + "Porte coulissante " + (i + 1), "caisson", box, { edge: 2 * (w + Hh), flags: { slide: sens, travel: w * 0.75 } });
+      else add3d(ctx, "glass", box, { slide: sens, travel: w * 0.75 });
     });
-    if (type === "coulissante-vitree") hw(ctx, "verre", "🪟", "Verre trempé", 2 * w * Hh / 1e6, "m²");
+    if (type === "coulissante-vitree") hw(ctx, "verre", "🪟", "Verre trempé", nc * w * Hh / 1e6, "m²");
     hw(ctx, "rail", "↔️", "Rail de porte coulissante", W / 1000, "m");
-    hw(ctx, "galets", "⚙️", "Kits galets coulissants", 2);
-    hw(ctx, "cuvettes", "✋", "Poignées cuvette", 2);
+    hw(ctx, "galets", "⚙️", "Kits galets coulissants", nc);
+    hw(ctx, "cuvettes", "✋", "Poignées cuvette", nc);
     return;
   }
   const wd = (W - G * (n - 1)) / n;
@@ -257,6 +259,8 @@ export function armoire(c, p, o) {
     cols.push(z);
   }
   caisse(c, 0, 0, 0, p.L, p.H, p.P, { socle: o.socle ?? 80, colonnes: cols });
-  if (sliding) portes(c, { x: c.E, y: (o.socle ?? 80) + c.E, w: p.L - 2 * c.E, h: p.H - (o.socle ?? 80) - 2 * c.E, z: 0, d: p.P }, { n: 2, type }, "");
+  if (sliding) portes(c, { x: c.E, y: (o.socle ?? 80) + c.E, w: p.L - 2 * c.E, h: p.H - (o.socle ?? 80) - 2 * c.E, z: 0, d: p.P }, { n: nP, type }, "");
+  // Miroir collé sur une porte (achat seulement : il ne change pas la découpe).
+  if (o.miroir) hw(c, "miroir", "🪞", "Miroir collé sur porte (4 mm)", Math.round((p.L / (sliding ? Math.max(2, Math.min(3, nP)) : nP)) * (p.H - (o.socle ?? 80)) * 0.9 / 1e4) / 100, "m²");
 }
 

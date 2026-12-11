@@ -16,7 +16,8 @@ const Li = (id, nom, photo, o, dims = [160, 125, 200]) => ({ id: "k" + id, page:
 const T = (id, nom, photo, o) => ({ id: "k" + id, page: "/produit/" + id, nom, famille: "Lits", photo, recette: "tete-de-lit", dims: [180, 120, 8], o });
 const S = (slug, nom, photo, o) => ({ id: "kc-" + slug, page: "/collection/" + slug, nom: "Salon " + nom, famille: "Salons complets", photo, recette: "salon-complet", dims: [230, 85, 95], o: { compo: "3+2+1+1", table: 1, ...o } });
 const M = (id, nom, photo, recette, dims, o = {}, couleur) => ({ id: "k" + id, page: "/produit/" + id, nom, famille: "Mobilier bois", photo, recette, dims, o, couleur });
-const A = (id, nom, photo, o, couleur) => ({ id: "k" + id, page: "/produit/" + id, nom, famille: "Armoires de chambre", photo, recette: "armoire-34", dims: [160, 210, 58], o, couleur });
+// Armoires : réglées sur l'armoire du catalogue, pour avoir le choix portes battantes ou coulissantes.
+const A = (id, nom, photo, o, couleur) => ({ id: "k" + id, page: "/produit/" + id, nom, famille: "Armoires de chambre", photo, recette: "armoire-2", dims: [160, 210, 58], o: { type: "battantes", etageres: 4, penderie: 1, ...o }, couleur });
 
 export const MODELES_KILIFEU = [
   /* ----- Canapés ----- */

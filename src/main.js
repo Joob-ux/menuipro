@@ -3,7 +3,8 @@ import {ARTICLES,accessoire,articleLie,prixAccessoire,nouvelArticle,lier,accesso
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { MODELES_KILIFEU as MODELES } from "./kilifeu.js";
+import { MODELES_KILIFEU } from "./kilifeu.js";
+import { MODELES_SENEGAL } from "./modeles-senegal.js";
 import { boiteMonde, RECIPES, BIENTOT, TISSUS, libellesCotes, buildRecipe, pack, outils, SHEET, holeLocal, HOLE_KINDS, vueFace, depuisLecture, resumeCroquis, chantsCtx } from "./engine/index.js";
 import { HCOL, sheetHoles, cncSVG, cncDXF, makeZip, ascii } from "./export/cnc.js";
 import * as cloud from "./cloud/cloud.js";
@@ -26,6 +27,7 @@ const fmt=n=>Math.round(n).toLocaleString("fr-FR");
 const R=id=>RECIPES.find(r=>r.id===id);
 // Modèles retirés de l'appli par l'administrateur (console) : cachés du catalogue pour tout le monde ;
 // un projet déjà fait avec un modèle retiré s'ouvre toujours. Gardés aussi sur le téléphone (hors ligne).
+const MODELES=[...MODELES_KILIFEU,...MODELES_SENEGAL];
 let RETIRES=new Set();try{RETIRES=new Set(JSON.parse(localStorage.getItem("menuipro-retires")||"[]"))}catch(e){}
 const visible=r=>!r.cache&&!RETIRES.has(r.id);
 function majRetires(ids){RETIRES=new Set(ids||[]);try{localStorage.setItem("menuipro-retires",JSON.stringify([...RETIRES]))}catch(e){};if(typeof renderCatalog==="function")renderCatalog()}
@@ -64,10 +66,25 @@ function renderCatalog(){
   // Sans recherche ni famille : on montre les familles.
   const voirFamilles=!q&&!fam;
   $("familles").hidden=!voirFamilles;$("creer").hidden=!voirFamilles;
-  $("familles").replaceChildren(...FAMILLES.map(([nom,e])=>{const n=VISIBLES.filter(r=>r.cat===nom).length+MOD.filter(m=>R(m.recette).cat===nom).length;return el("button",{type:"button",class:"famille",onclick:()=>{st.room=nom;save();renderCatalog()}},el("span",{class:"e","aria-hidden":"true"},e),el("b",{},nom),el("span",{class:"nb"},n+" meubles"))}),
+  $("familles").replaceChildren(...FAMILLES.map(([nom,e])=>{const n=VISIBLES.filter(r=>r.cat===nom).length+MOD.filter(m=>R(m.recette).cat===nom).length;return el("button",{type:"button",class:"famille",onclick:()=>{st.room=nom;st.sous=null;save();renderCatalog()}},el("span",{class:"e","aria-hidden":"true"},e),el("b",{},nom),el("span",{class:"nb"},n+" meubles"))}),
     el("button",{type:"button",class:"famille tous",onclick:()=>{st.room="*";save();renderCatalog()}},el("span",{class:"e","aria-hidden":"true"},"📋"),el("b",{},"Tous les meubles"),el("span",{class:"nb"},VISIBLES.length+MOD.length)));
   $("famHead").hidden=voirFamilles;
   $("famHead").replaceChildren(...(voirFamilles?[]:[retourFamilles(),el("b",{},q?"Résultats":fam==="*"?"Tous les meubles":fam)]));
+  // Chambre : d'abord 4 gros boutons (Lits, Têtes de lit, Armoires, Rangements), puis les meubles du groupe choisi, rangés par sorte.
+  if(fam&&!q&&SOUS[fam]){
+    const tout=[...liste.map(r=>({r})),...modelesTrouves.map(m=>({m}))];
+    const sous=SOUS[fam].find(g=>g[0]===st.sous);
+    if(!sous){
+      $("meubles").replaceChildren(el("div",{class:"familles sous-familles"},...SOUS[fam].map(([k,e,nom])=>{const n=tout.filter(x=>sousDe(x)===k).length;
+        return n?el("button",{type:"button",class:"famille",onclick:()=>{st.sous=k;save();renderCatalog()}},el("span",{class:"e","aria-hidden":"true"},e),el("b",{},nom),el("span",{class:"nb"},n+" modèles")):null})));
+    }else{
+      $("famHead").replaceChildren(el("button",{type:"button",class:"btn",onclick:()=>{st.sous=null;save();renderCatalog()}},"← "+fam),el("b",{},sous[1]+" "+sous[2]));
+      const groupes=[];
+      tout.filter(x=>sousDe(x)===sous[0]).forEach(x=>{const t=sorteDe(x);let g=groupes.find(y=>y.t===t);if(!g)groupes.push(g={t,l:[]});g.l.push(x)});
+      const ordre=ORDRE_SORTES[sous[0]]||[];groupes.sort((a,b)=>(ordre.indexOf(a.t)+1||99)-(ordre.indexOf(b.t)+1||99));
+      $("meubles").replaceChildren(...groupes.flatMap(g=>[g.t==="Tous"?null:el("h3",{class:"sousfam"},g.t+" ("+g.l.length+")"),...g.l.map(x=>x.m?tuileModele(x.m):tuileMeuble(x.r))]).filter(Boolean));
+    }
+  }else
   // Dans une famille : les modèles nommés d'abord, rangés sous un petit titre (Canapés, Salons complets…), puis les meubles de base.
   if(fam&&!q){
     const groupes=[];
@@ -82,8 +99,37 @@ function renderCatalog(){
   $("count-tag").textContent=(RECIPES.length+MODELES.length)+" meubles";
   noterEcran();
 }
+/* ----- Sous-ensembles du catalogue (Chambre) ----- */
+const SOUS={Chambre:[["lits","🛏️","Lits"],["tetes","🛌","Têtes de lit"],["armoires","🚪","Armoires"],["rangements","🗄️","Commodes, chevets…"]]};
+const ORDRE_SORTES={lits:["Lits en bois","Capitonnés","À bandes","En arches","Lisses","Matelassés","Chambre complète"],
+  armoires:["Armoire à régler","2 portes","3 portes","4 portes","5 et 6 portes","Coulissantes","Dressings"]};
+const recetteDe=x=>x.m?x.m.recette:x.r.id;
+function sousDe(x){
+  const id=recetteDe(x);
+  if(/tete/.test(id))return "tetes";
+  if(/^lit|^chambre$/.test(id))return "lits";
+  if(/armoire|dressing/.test(id))return "armoires";
+  return "rangements";
+}
+// Sorte : les lits d'une même famille ensemble (même tête), les armoires par nombre de portes.
+function sorteDe(x){
+  const id=recetteDe(x),o=x.m?x.m.o||{}:{};
+  if(sousDe(x)==="lits"){
+    if(id==="chambre")return "Chambre complète";
+    if(id!=="lit-rembourre")return "Lits en bois";
+    const t=o.tete||"capitonne";
+    return t==="capitonne"?"Capitonnés":/^bandes/.test(t)?"À bandes":/arc/.test(t)?"En arches":t==="quilte"?"Matelassés":"Lisses";
+  }
+  if(sousDe(x)==="armoires"){
+    if(/dressing/.test(id))return "Dressings";
+    if(!x.m)return "Armoire à régler";
+    if(o.type==="coulissantes")return "Coulissantes";
+    const n=+o.portes||2;return n>=5?"5 et 6 portes":n+" portes";
+  }
+  return "Tous";
+}
 // (la famille ouverte compte comme un écran pour le bouton retour)
-function retourFamilles(){return el("button",{type:"button",class:"btn",onclick:()=>{st.room=null;query="";$("search").value="";save();renderCatalog()}},"← Familles")}
+function retourFamilles(){return el("button",{type:"button",class:"btn",onclick:()=>{st.room=null;st.sous=null;query="";$("search").value="";save();renderCatalog()}},"← Familles")}
 $("search").addEventListener("input",e=>{query=e.target.value;renderCatalog()});
 
 /* ----- Étapes du parcours Concevoir ----- */
@@ -189,6 +235,7 @@ function renderControls(){
     }
     if(x.choice&&x.k==="tissu")return choixTissu(x,c);
     if(x.choice&&x.k==="tete"&&x.options.every(([v])=>ICONES_TETE[v]))return choixTete(x,c);
+    if(x.choice&&x.k==="type"&&x.options.every(([v])=>ICONES_PORTES[v]))return choixImages(x,c,ICONES_PORTES,"🚪");
     if(x.choice)return el("div",{style:"display:grid;gap:6px"},el("span",{class:"name",style:"font-weight:700"},x.label),el("div",{class:"seg"},x.options.map(([v,l])=>el("button",{type:"button","aria-pressed":String(c.o[x.k]===v),onclick:()=>{c.o[x.k]=v;renderControls();compute()}},l))));
     const out=el("output",{},String(c.o[x.k]));
     const chg=d=>{c.o[x.k]=Math.max(x.min,Math.min(x.max,c.o[x.k]+d*(x.step||1)));out.textContent=c.o[x.k];compute()};
@@ -199,7 +246,7 @@ function renderControls(){
   const principaux=optsUI.filter(x=>x.nodeType||!x.plus),ranges=optsUI.filter(x=>!x.nodeType&&x.plus);
   const plusChoix=ranges.length?el("details",{class:"plus plus-choix"},el("summary",{},"➕ Plus de choix ("+ranges.length+")"),el("div",{style:"display:grid;gap:10px"},...ranges.map(rendre))):null;
   if(plusChoix){if(PLUS_OUVERT.has(r.id))plusChoix.open=true;plusChoix.addEventListener("toggle",()=>{plusChoix.open?PLUS_OUVERT.add(r.id):PLUS_OUVERT.delete(r.id)})}
-  $("opts").replaceChildren(...principaux.map(rendre),plusChoix,...(r.resume?[el("p",{class:"resume-meuble",id:"resumeMeuble"})]:[]));
+  $("opts").replaceChildren(...[...principaux.map(rendre),plusChoix,...(r.resume?[el("p",{class:"resume-meuble",id:"resumeMeuble"})]:[])].filter(Boolean));
   // Meuble rembourré : le tissu se voit, pas le mélaminé → la couleur du mélaminé passe dans « Plus d'options ».
   const swLab=$("swLabel"),plusO=$("plusOpts");
   if(r.rembourre){if(swLab.parentNode!==plusO){plusO.insertBefore($("swatches"),plusO.querySelector("summary").nextSibling);plusO.insertBefore(swLab,$("swatches"))}}
@@ -223,6 +270,17 @@ const ICONES_TETE={
   tasseaux:T_SVG('<rect x="10" y="8" width="44" height="28" rx="1"/><path d="M24 9v26M28 9v26M32 9v26M36 9v26M40 9v26"/>'),
   cadre:T_SVG('<rect x="10" y="8" width="44" height="28" rx="1"/><rect x="17" y="14" width="30" height="16" rx="1" stroke-dasharray="3 3"/>')
 };
+// Ouverture des portes d'armoire : battantes (s'ouvrent) ou coulissantes (glissent).
+const P_SVG=c=>'<svg viewBox="0 0 64 48" width="64" height="48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'+c+'</svg>';
+const ICONES_PORTES={
+  battantes:P_SVG('<rect x="8" y="4" width="48" height="40" rx="2"/><path d="M32 4v40"/><path d="M8 4l-6 6v28l6 6"/><circle cx="28" cy="24" r="1.8" fill="currentColor" stroke="none"/><circle cx="36" cy="24" r="1.8" fill="currentColor" stroke="none"/>'),
+  coulissantes:P_SVG('<rect x="8" y="4" width="48" height="40" rx="2"/><rect x="10" y="7" width="26" height="34" rx="1"/><rect x="28" y="7" width="26" height="34" rx="1" stroke-dasharray="3 3"/><path d="M18 24h12M26 20l4 4-4 4"/>')
+};
+// Choix en dessins, tous visibles (2 ou 3 choix).
+function choixImages(x,c,icones,emoji){
+  const tuile=([v,l])=>{const b=el("button",{type:"button",class:"tete-choix","aria-pressed":String(c.o[x.k]===v),"aria-label":l,title:l,onclick:()=>{c.o[x.k]=v;renderControls();compute()}});b.innerHTML=icones[v];b.append(el("span",{},l.replace(/^[^\p{L}]+/u,"").replace(/\s*\(.*\)$/,"")));return b};
+  return el("div",{style:"display:grid;gap:6px"},el("span",{class:"name",style:"font-weight:700"},emoji+" "+x.label),el("div",{class:"tetes"},...x.options.map(tuile)));
+}
 const TETES_PRINCIPALES=["capitonne","bandes-v","arches","simple","panneau","tasseaux","cadre"];
 const TISSUS_PRINCIPAUX=["beige","creme","gris","anthracite","noir","bleu-nuit","marron","vert"];
 // Bouton « Autres » : montre les choix rangés ; le choix en cours reste toujours visible.
@@ -962,7 +1020,7 @@ function show(v){
 /* ----- Retour : bouton ← en haut, boutons « ← étape précédente », bouton retour du téléphone ----- */
 // Chaque écran (onglet, étape de Concevoir, famille de meubles) devient une entrée d'historique :
 // le bouton retour du téléphone revient à l'écran d'avant au lieu de fermer l'appli.
-const etatEcran=()=>VUE==="concevoir"?{v:VUE,e:st.etape,f:st.etape==="choisir"&&st.room||null}:{v:VUE};
+const etatEcran=()=>VUE==="concevoir"?{v:VUE,e:st.etape,f:st.etape==="choisir"&&st.room?st.room+(st.sous?"|"+st.sous:""):null}:{v:VUE};
 const memeEcran=(a,b)=>!!a&&a.v===b.v&&(a.e||null)===(b.e||null)&&(a.f||null)===(b.f||null);
 // Regroupe les changements faits d'un coup (ex. onglet + étape) en une seule entrée.
 function noterEcran(){
@@ -981,7 +1039,8 @@ function noterEcran(){
 function parentLogique(){
   if(VUE==="concevoir"){const i=ETAPES.findIndex(x=>x[0]===st.etape);
     if(i>0)return ()=>setEtape(ETAPES[i-1][0]);
-    if(st.room||query)return ()=>{st.room=null;query="";$("search").value="";save();renderCatalog()};}
+    if(st.sous&&!query)return ()=>{st.sous=null;save();renderCatalog()};
+    if(st.room||query)return ()=>{st.room=null;st.sous=null;query="";$("search").value="";save();renderCatalog()};}
   if(VUE&&VUE!==vueAccueil())return ()=>go(vueAccueil());
   return null;
 }
@@ -1000,7 +1059,8 @@ window.addEventListener("popstate",ev=>{
   PROF=s.n;RESTAURE=true;
   try{
     if(s.v==="concevoir"){
-      if(s.e==="choisir"&&(st.room||null)!==(s.f||null)){st.room=s.f||null;query="";$("search").value="";renderCatalog()}
+      const fCur=st.room?st.room+(st.sous?"|"+st.sous:""):null;
+      if(s.e==="choisir"&&fCur!==(s.f||null)){const [rm,so]=(s.f||"").split("|");st.room=rm||null;st.sous=so||null;query="";$("search").value="";renderCatalog()}
       if(s.e)st.etape=s.e;save();
     }
     show(s.v);
