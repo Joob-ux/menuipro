@@ -101,13 +101,16 @@ function renderCatalog(){
 }
 /* ----- Sous-ensembles du catalogue (Chambre) ----- */
 const SOUS={Chambre:[["lits","🛏️","Lits"],["tetes","🛌","Têtes de lit"],["armoires","🚪","Armoires"],["rangements","🗄️","Commodes, chevets…"]],
-  Cuisine:[["cuisines","🍳","Cuisines complètes"],["caissons","🧩","Caissons seuls"],["autres","🏝️","Îlot, placard"]]};
+  Cuisine:[["cuisines","🍳","Cuisines complètes"],["caissons","🧩","Caissons seuls"],["autres","🏝️","Îlot, placard"]],
+  Salon:[["canapes","🛋️","Canapés"],["fauteuils","💺","Fauteuils et poufs"],["salons","🏠","Salons complets"],["tv","📺","Meubles TV"],["tables","🍽️","Tables et chaises"],["rangementsSalon","🗄️","Buffets, vitrines…"]]};
 const ORDRE_SORTES={lits:["Lits en bois","Capitonnés","À bandes","En arches","Lisses","Matelassés","Chambre complète"],
   armoires:["Armoire à régler","2 portes","3 portes","4 portes","5 et 6 portes","Coulissantes","Dressings"],
-  cuisines:["À mes mesures","En I (un mur)","En L (deux murs)","En U (trois murs)"]};
+  cuisines:["À mes mesures","En I (un mur)","En L (deux murs)","En U (trois murs)"],
+  canapes:["À régler","Avec coussins","Dossier lisse","Capitonnés","Dossier bas","D'angle"]};
 const recetteDe=x=>x.m?x.m.recette:x.r.id;
 function sousDe(x){
   const id=recetteDe(x);
+  if(R(id).cat==="Salon")return /^canape|^banquette/.test(id)?"canapes":/^fauteuil|^pouf/.test(id)?"fauteuils":id==="salon-complet"?"salons":/tv/.test(id)?"tv":/^table|^chaise$/.test(id)?"tables":"rangementsSalon";
   if(R(id).cat==="Cuisine")return /^cuisine(-complete)?$/.test(id)?"cuisines":/^cuisine-|^caisson-evier$/.test(id)?"caissons":"autres";
   if(/tete/.test(id))return "tetes";
   if(/^lit|^chambre$/.test(id))return "lits";
@@ -128,6 +131,11 @@ function sorteDe(x){
     if(!x.m)return "Armoire à régler";
     if(o.type==="coulissantes")return "Coulissantes";
     const n=+o.portes||2;return n>=5?"5 et 6 portes":n+" portes";
+  }
+  if(sousDe(x)==="canapes"){
+    if(!x.m)return "À régler";
+    if(+o.angle)return "D'angle";
+    return {fixe:"Dossier lisse",capitonne:"Capitonnés",bas:"Dossier bas"}[o.dossier]||"Avec coussins";
   }
   if(sousDe(x)==="cuisines"){
     if(!x.m)return "À mes mesures";

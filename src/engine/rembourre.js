@@ -271,19 +271,19 @@ export const TETE = def => chx("tete", "Tête de lit", [["capitonne", "Capitonn�
 const DIMS_CANAPE = ["Largeur", "Hauteur du dossier", "Profondeur"];
 
 rec({ id: "canape-tissu", nom: "Canapé rembourré", e: "🛋️", cat: "Salon", rembourre: true, dims: [220, 85, 95], dimMin: [80, 60, 60], dimLabels: DIMS_CANAPE,
-  opts: [stp("places", "Places", "🪑", 3, 1, 5), ACC(), DOS(), stp("angle", "Canapé d'angle (méridienne)", "📐", 0, 0, 1), CHX_PIEDS(), CHX_TISSU(), CHX_VUE],
+  opts: [stp("places", "Places", "🪑", 3, 1, 5), ACC(), DOS(), stp("angle", "Canapé d'angle (méridienne)", "📐", 0, 0, 1), { ...CHX_PIEDS(), plus: true }, CHX_TISSU(), { ...CHX_VUE, plus: true }],
   build(c, p, o) { const S = canape(c, p, o); fournitures(c, S, o.pieds); } });
 rec({ id: "fauteuil-tissu", nom: "Fauteuil rembourré", e: "💺", cat: "Salon", rembourre: true, dims: [85, 85, 85], dimMin: [50, 60, 50], dimLabels: DIMS_CANAPE,
-  opts: [ACC("arrondis"), DOS("fixe"), CHX_PIEDS(), CHX_TISSU(), CHX_VUE],
+  opts: [ACC("arrondis"), DOS("fixe"), { ...CHX_PIEDS(), plus: true }, CHX_TISSU(), { ...CHX_VUE, plus: true }],
   build(c, p, o) { const S = canape(c, p, { ...o, places: 1 }); fournitures(c, S, o.pieds); } });
 rec({ id: "banquette-tissu", nom: "Banquette rembourrée", e: "🛋️", cat: "Salon", rembourre: true, dims: [180, 75, 80], dimMin: [80, 50, 50], dimLabels: DIMS_CANAPE,
-  opts: [stp("places", "Places", "🪑", 3, 1, 4), ACC("aucun"), DOS("bas"), CHX_PIEDS("metal"), CHX_TISSU("orange"), CHX_VUE],
+  opts: [stp("places", "Places", "🪑", 3, 1, 4), ACC("aucun"), DOS("bas"), { ...CHX_PIEDS("metal"), plus: true }, CHX_TISSU("orange"), { ...CHX_VUE, plus: true }],
   build(c, p, o) { const S = canape(c, p, o); fournitures(c, S, o.pieds); } });
 rec({ id: "pouf-tissu", nom: "Pouf", e: "🟠", cat: "Salon", rembourre: true, dims: [60, 42, 60], dimMin: [30, 25, 30], dimLabels: ["Largeur", "Hauteur", "Profondeur"],
-  opts: [chx("forme", "Forme", [["carre", "Carré"], ["rond", "Rond"], ["citrouille", "Côtes (citrouille)"]], "rond"), CHX_TISSU("moutarde"), CHX_VUE],
+  opts: [chx("forme", "Forme", [["carre", "Carré"], ["rond", "Rond"], ["citrouille", "Côtes (citrouille)"]], "rond"), CHX_TISSU("moutarde"), { ...CHX_VUE, plus: true }],
   build(c, p, o) { pouf(c, p, o); } });
 rec({ id: "salon-complet", nom: "Salon complet", e: "🛋️", cat: "Salon", rembourre: true, dims: [230, 85, 95], dimMin: [150, 60, 60], dimLabels: ["Largeur du canapé 3 places", "Hauteur du dossier", "Profondeur"],
-  opts: [chx("compo", "Composition", COMPOSITIONS, "3+2+1+1"), ACC(), DOS(), CHX_PIEDS(), CHX_TISSU(), stp("table", "Table basse au centre", "🟫", 1, 0, 1), CHX_VUE],
+  opts: [chx("compo", "Composition", COMPOSITIONS, "3+2+1+1"), ACC(), DOS(), { ...CHX_PIEDS(), plus: true }, CHX_TISSU(), stp("table", "Table basse au centre", "🟫", 1, 0, 1), { ...CHX_VUE, plus: true }],
   build(c, p, o) { salon(c, p, o); } });
 rec({ id: "lit-rembourre", nom: "Lit rembourré (tête capitonnée)", e: "🛏️", cat: "Chambre", rembourre: true, dims: [160, 125, 200], dimMin: [80, 80, 180], dimLabels: ["Largeur du matelas", "Hauteur de la tête de lit", "Longueur du matelas"],
   // « plus » : choix rangés sous « Plus de choix » dans l'écran Mon meuble (moins de boutons pour commencer).

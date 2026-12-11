@@ -48,3 +48,19 @@ describe("Cuisines toutes prêtes", () => {
     expect(R("cuisine").opts.filter(x => x.titre && x.plus)).toEqual([]);
   });
 });
+
+describe("Salon et chambre complète : moins de choix au départ", () => {
+  it("pieds et vue 3D rangés sous « Plus de choix » ; le tissu reste visible", () => {
+    for (const id of ["canape-tissu", "fauteuil-tissu", "banquette-tissu", "salon-complet"]) {
+      const opts = R(id).opts;
+      expect(opts.find(x => x.k === "pieds").plus, id).toBe(true);
+      expect(opts.find(x => x.k === "vue").plus, id).toBe(true);
+      expect(opts.find(x => x.k === "tissu").plus, id).toBeFalsy();
+    }
+  });
+  it("chambre complète : les tailles et tiroirs détaillés sont rangés, pas les titres", () => {
+    const opts = R("chambre").opts;
+    expect(opts.filter(x => x.plus).map(x => x.k)).toEqual(["tiroirsChevet", "largeurChevet", "largeurArmoire", "hauteurArmoire", "tiroirsArmoire"]);
+    expect(opts.filter(x => x.titre && x.plus)).toEqual([]);
+  });
+});
