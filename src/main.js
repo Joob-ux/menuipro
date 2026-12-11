@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { MODELES_KILIFEU as MODELES } from "./kilifeu.js";
-import { boiteMonde, RECIPES, BIENTOT, libellesCotes, buildRecipe, pack, outils, SHEET, holeLocal, HOLE_KINDS, vueFace, depuisLecture, resumeCroquis, chantsCtx } from "./engine/index.js";
+import { boiteMonde, RECIPES, BIENTOT, TISSUS, libellesCotes, buildRecipe, pack, outils, SHEET, holeLocal, HOLE_KINDS, vueFace, depuisLecture, resumeCroquis, chantsCtx } from "./engine/index.js";
 import { HCOL, sheetHoles, cncSVG, cncDXF, makeZip, ascii } from "./export/cnc.js";
 import * as cloud from "./cloud/cloud.js";
 import { PHRASES, parler, boutonVoix, chargerVoix, aUnAudio } from "./voix.js";
@@ -165,7 +165,8 @@ function renderControls(){
   if(dimsLab.parentNode!==pan){pan.insertBefore(dimsLab,$("optsLabel"));pan.insertBefore(dimsBox,$("optsLabel"))}
   dimsLab.textContent=r.mesuresDabord?"📐 Taille d'un caisson bas (cm)":"Les cotes (en cm)";
   const optsUI=r.opts.filter(x=>!x.si||x.si(c.o)).flatMap(x=>{const lab=(x.labelU&&c.o.forme==="U")?x.labelU:(x.labelL&&c.o.forme&&c.o.forme!=="I")?x.labelL:x.label,y=lab===x.label?x:{...x,label:lab};const cotes=r.mesuresDabord===x.k?[dimsLab,dimsBox]:[];return x.titre?[el("div",{class:"opt-titre"},x.titre),...cotes,y]:[...cotes,y]});
-  $("opts").replaceChildren(...optsUI.map(x=>{
+  // Choix rangés (« plus ») : sous un seul bouton « Plus de choix », fermé au départ, pour ne pas noyer le menuisier.
+  const rendre=x=>{
     if(x.nodeType)return x;
     if(x.modele)return panneauModele(c);
     if(x.croquis){
@@ -186,15 +187,57 @@ function renderControls(){
       inp.addEventListener("change",()=>{c.o[x.k]=Math.max(x.min,Math.min(x.max,parseFloat(inp.value)||x.def));inp.value=c.o[x.k];compute()});
       return el("div",{class:"step"},el("span",{class:"name"},x.icon+" "+x.label),el("div",{class:"num",style:"max-width:120px"},inp));
     }
+    if(x.choice&&x.k==="tissu")return choixTissu(x,c);
+    if(x.choice&&x.k==="tete"&&x.options.every(([v])=>ICONES_TETE[v]))return choixTete(x,c);
     if(x.choice)return el("div",{style:"display:grid;gap:6px"},el("span",{class:"name",style:"font-weight:700"},x.label),el("div",{class:"seg"},x.options.map(([v,l])=>el("button",{type:"button","aria-pressed":String(c.o[x.k]===v),onclick:()=>{c.o[x.k]=v;renderControls();compute()}},l))));
     const out=el("output",{},String(c.o[x.k]));
     const chg=d=>{c.o[x.k]=Math.max(x.min,Math.min(x.max,c.o[x.k]+d*(x.step||1)));out.textContent=c.o[x.k];compute()};
     const isBool=x.min===0&&x.max===1;
     if(isBool)return el("div",{class:"step"},el("span",{class:"name"},x.icon+" "+x.label),el("div",{class:"seg"},[[0,"Non"],[1,"Oui"]].map(([v,l])=>el("button",{type:"button","aria-pressed":String(c.o[x.k]===v),onclick:()=>{c.o[x.k]=v;renderControls();compute()}},l))));
     return el("div",{class:"step"},el("span",{class:"name"},x.icon+" "+x.label),el("div",{class:"stepper"},el("button",{type:"button","aria-label":"Moins","onclick":()=>chg(-1)},"−"),out,el("button",{type:"button","aria-label":"Plus",onclick:()=>chg(1)},"+")));
-  }),...(r.resume?[el("p",{class:"resume-meuble",id:"resumeMeuble"})]:[]));
+  };
+  const principaux=optsUI.filter(x=>x.nodeType||!x.plus),ranges=optsUI.filter(x=>!x.nodeType&&x.plus);
+  const plusChoix=ranges.length?el("details",{class:"plus plus-choix"},el("summary",{},"➕ Plus de choix ("+ranges.length+")"),el("div",{style:"display:grid;gap:10px"},...ranges.map(rendre))):null;
+  if(plusChoix){if(PLUS_OUVERT.has(r.id))plusChoix.open=true;plusChoix.addEventListener("toggle",()=>{plusChoix.open?PLUS_OUVERT.add(r.id):PLUS_OUVERT.delete(r.id)})}
+  $("opts").replaceChildren(...principaux.map(rendre),plusChoix,...(r.resume?[el("p",{class:"resume-meuble",id:"resumeMeuble"})]:[]));
+  // Meuble rembourré : le tissu se voit, pas le mélaminé → la couleur du mélaminé passe dans « Plus d'options ».
+  const swLab=$("swLabel"),plusO=$("plusOpts");
+  if(r.rembourre){if(swLab.parentNode!==plusO){plusO.insertBefore($("swatches"),plusO.querySelector("summary").nextSibling);plusO.insertBefore(swLab,$("swatches"))}}
+  else if(swLab.parentNode===plusO){plusO.parentNode.insertBefore(swLab,plusO);plusO.parentNode.insertBefore($("swatches"),plusO)}
   $("swatches").replaceChildren(...COLORS.map(([n,col],i)=>el("button",{type:"button",class:"sw",title:n,"aria-label":n,"aria-pressed":String(st.color===i),style:"background:"+col,onclick:()=>{st.color=i;save();renderControls();update3D(lastCtx)}})));
   renderPanSel();$("rot").checked=st.rot;
+}
+/* ----- Choix en images : tête de lit (dessins) et tissu (pastilles de couleur) ----- */
+const PLUS_OUVERT=new Set(),AUTRES_OUVERT=new Set(); // « Plus de choix » / « Autres » ouverts, gardés quand l'écran se redessine
+// Dessins constants (aucune donnée de l'utilisateur) : la forme de chaque tête de lit, vue de face.
+const T_SVG=c=>'<svg viewBox="0 0 64 48" width="64" height="48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">'+c+'<rect x="6" y="36" width="52" height="8" rx="2" fill="currentColor" opacity=".25" stroke="none"/></svg>';
+const ICONES_TETE={
+  capitonne:T_SVG('<rect x="10" y="6" width="44" height="30" rx="4"/>'+[[19,14],[32,14],[45,14],[25.5,22],[38.5,22],[19,30],[32,30],[45,30]].map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="2" fill="currentColor" stroke="none"/>').join("")),
+  "bandes-v":T_SVG('<rect x="10" y="6" width="44" height="30" rx="4"/><path d="M21 7v28M32 7v28M43 7v28"/>'),
+  "bandes-h":T_SVG('<rect x="10" y="6" width="44" height="30" rx="4"/><path d="M11 16h42M11 26h42"/>'),
+  arches:T_SVG('<path d="M10 36V16a8 8 0 0 1 16 0v20M26 36V16a6 6 0 0 1 12 0v20M38 36V16a8 8 0 0 1 16 0v20"/>'),
+  arc:T_SVG('<path d="M10 36V22a22 16 0 0 1 44 0v14Z"/>'),
+  quilte:T_SVG('<rect x="10" y="6" width="44" height="30" rx="4"/><path d="M11 21l14-14M11 35l28-28M25 35l28-28M39 35l14-14M11 21l14 14M11 7l28 28M25 7l28 28M39 7l14 14"/>'),
+  simple:T_SVG('<rect x="10" y="6" width="44" height="30" rx="4"/>'),
+  panneau:T_SVG('<rect x="10" y="10" width="21" height="26" rx="1"/><rect x="33" y="10" width="21" height="26" rx="1"/>'),
+  tasseaux:T_SVG('<rect x="10" y="8" width="44" height="28" rx="1"/><path d="M24 9v26M28 9v26M32 9v26M36 9v26M40 9v26"/>'),
+  cadre:T_SVG('<rect x="10" y="8" width="44" height="28" rx="1"/><rect x="17" y="14" width="30" height="16" rx="1" stroke-dasharray="3 3"/>')
+};
+const TETES_PRINCIPALES=["capitonne","bandes-v","arches","simple","panneau","tasseaux","cadre"];
+const TISSUS_PRINCIPAUX=["beige","creme","gris","anthracite","noir","bleu-nuit","marron","vert"];
+// Bouton « Autres » : montre les choix rangés ; le choix en cours reste toujours visible.
+function boutonAutres(cle,n){return el("button",{type:"button",class:"autres-btn","aria-expanded":String(AUTRES_OUVERT.has(cle)),onclick:()=>{AUTRES_OUVERT.has(cle)?AUTRES_OUVERT.delete(cle):AUTRES_OUVERT.add(cle);renderControls()}},AUTRES_OUVERT.has(cle)?"➖ Moins":"➕ "+n+" autres")}
+function choixTete(x,c){
+  const cle=st.id+":"+x.k,tout=AUTRES_OUVERT.has(cle),vus=x.options.filter(([v])=>tout||TETES_PRINCIPALES.includes(v)||c.o[x.k]===v),reste=x.options.length-x.options.filter(([v])=>TETES_PRINCIPALES.includes(v)||c.o[x.k]===v).length;
+  const tuile=([v,l])=>{const b=el("button",{type:"button",class:"tete-choix","aria-pressed":String(c.o[x.k]===v),"aria-label":l,title:l,onclick:()=>{c.o[x.k]=v;renderControls();compute()}});b.innerHTML=ICONES_TETE[v];b.append(el("span",{},l.replace(/^[^\p{L}]+/u,"").replace(/\s*\(.*\)$/,"")));return b};
+  return el("div",{style:"display:grid;gap:6px"},el("span",{class:"name",style:"font-weight:700"},"🛏️ "+x.label),el("div",{class:"tetes"},...vus.map(tuile),reste>0||tout?boutonAutres(cle,reste):null));
+}
+function choixTissu(x,c){
+  const cle=st.id+":"+x.k,tout=AUTRES_OUVERT.has(cle),cols=x.options.map(([v,l])=>[v,l,(TISSUS.find(t=>t[0]===v)||[])[2]]);
+  const vus=cols.filter(([v])=>tout||TISSUS_PRINCIPAUX.includes(v)||c.o[x.k]===v),reste=cols.length-cols.filter(([v])=>TISSUS_PRINCIPAUX.includes(v)||c.o[x.k]===v).length;
+  const actuel=cols.find(([v])=>v===c.o[x.k]);
+  return el("div",{style:"display:grid;gap:6px"},el("span",{class:"name",style:"font-weight:700"},"🎨 "+x.label+(actuel?" : "+actuel[1]:"")),
+    el("div",{class:"swatches"},...vus.map(([v,l,col])=>el("button",{type:"button",class:"sw",title:l,"aria-label":l,"aria-pressed":String(c.o[x.k]===v),style:"background:"+(col||"#ccc"),onclick:()=>{c.o[x.k]=v;renderControls();compute()}})),reste>0||tout?boutonAutres(cle,reste):null));
 }
 // Tailles toutes prêtes : petite, normale, grande (largeur seulement, hauteur et profondeur gardées).
 function taillesPretes(r){

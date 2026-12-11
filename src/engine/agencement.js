@@ -170,7 +170,7 @@ rec({ id: "tete-lit-tasseaux", nom: "Tête de lit murale en tasseaux + chevets s
   } });
 
 rec({ id: "lit-chevets-integres", nom: "Lit avec chevets intégrés + coffre", e: "🛏️", cat: "Chambre", rembourre: true, dims: [160, 130, 200], dimMin: [90, 90, 180],
-  opts: [TETE("bandes-h"), stp("tiroirs", "Tiroirs par chevet", "🗄️", 2, 1, 3), stp("coffre", "Coffre en pied de lit", "🧳", 1, 0, 1), stp("appliques", "Appliques murales", "💡", 1, 0, 1), CHX_TISSU("gris"), CHX_VUE],
+  opts: [TETE("bandes-h"), CHX_TISSU("gris"), stp("tiroirs", "Tiroirs par chevet", "🗄️", 2, 1, 3), { ...stp("coffre", "Coffre en pied de lit", "🧳", 1, 0, 1), plus: true }, { ...stp("appliques", "Appliques murales", "💡", 1, 0, 1), plus: true }, { ...CHX_VUE, plus: true }],
   build(c, p, o) {
     const E = c.E, CW = 480, Hc = 500, Wt = p.L + 2 * E, zt = -(E + 80 + E);
     // Cadre de lit en panneau (tête basse), tête rembourrée au centre, grand panneau qui encadre lit et chevets.
@@ -282,11 +282,11 @@ variantes("commode", "🗄️ Classique", [
 rec({ id: "lit-plateforme", nom: "Lit plateforme (socle LED, grande tête)", e: "🛏️", cat: "Chambre", dims: [160, 100, 200], dimMin: [90, 60, 180],
   opts: [
     chx("tete", "Tête de lit", [["panneau", "🟫 Lisse (2 panneaux)"], ["tasseaux", "🎋 Tasseaux au centre"], ["cadre", "💡 Cadre lumineux"]], "panneau"),
-    stp("largeTete", "Tête large derrière les chevets", "↔️", 1, 0, 1),
+    { ...stp("largeTete", "Tête large derrière les chevets", "↔️", 1, 0, 1), plus: true },
     chx("chevets", "Chevets", [["suspendus", "🪝 Suspendus à la tête"], ["poses", "🌙 Posés au sol"], ["aucun", "Sans"]], "suspendus"),
-    { ...stp("tiroirChevet", "Tiroir par chevet (0 = niches)", "🗄️", 1, 0, 1), si: o => o.chevets !== "aucun" },
-    chx("caisse", "Côtés du lit", [["lisse", "Lisses"], ["lamelles", "🎋 Habillés de lamelles"]], "lisse"),
-    stp("led", "LED sous le socle", "💡", 1, 0, 1)
+    { ...stp("tiroirChevet", "Tiroir par chevet (0 = niches)", "🗄️", 1, 0, 1), si: o => o.chevets !== "aucun", plus: true },
+    { ...chx("caisse", "Côtés du lit", [["lisse", "Lisses"], ["lamelles", "🎋 Habillés de lamelles"]], "lisse"), plus: true },
+    { ...stp("led", "LED sous le socle", "💡", 1, 0, 1), plus: true }
   ],
   build(c, p, o) {
     const E = c.E, L = p.L, Lg = p.P, W = L + 2 * E, hs = 120, r = 100, Hc = 260, yc = hs, CW = 450, ecartC = 60;

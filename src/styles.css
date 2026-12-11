@@ -539,3 +539,10 @@ details.panel.plus>summary h2{margin:0;display:inline}
 .taille b{font-size:16px}.taille span{font-size:13px;color:var(--muted)}
 .taille[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
 .onglets-prix{margin:6px 0 12px}
+
+/* Choix en images (tête de lit) et bouton « Autres » */
+.tetes{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.tete-choix{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:8px 4px;font:inherit;font-size:13px;font-weight:700;line-height:1.15;cursor:pointer;min-height:86px;text-align:center}
+.tete-choix[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.autres-btn{border:2px dashed var(--line);background:transparent;color:var(--ink);border-radius:12px;padding:8px 10px;font:inherit;font-size:15px;font-weight:700;cursor:pointer;min-height:48px}
+details.plus-choix{margin-top:2px}

@@ -286,8 +286,9 @@ rec({ id: "salon-complet", nom: "Salon complet", e: "🛋️", cat: "Salon", rem
   opts: [chx("compo", "Composition", COMPOSITIONS, "3+2+1+1"), ACC(), DOS(), CHX_PIEDS(), CHX_TISSU(), stp("table", "Table basse au centre", "🟫", 1, 0, 1), CHX_VUE],
   build(c, p, o) { salon(c, p, o); } });
 rec({ id: "lit-rembourre", nom: "Lit rembourré (tête capitonnée)", e: "🛏️", cat: "Chambre", rembourre: true, dims: [160, 125, 200], dimMin: [80, 80, 180], dimLabels: ["Largeur du matelas", "Hauteur de la tête de lit", "Longueur du matelas"],
-  opts: [TETE(), chx("base", "Caisse du lit", [["coffre", "Haute (coffre)"], ["fine", "Fine"], ["boudin", "Arrondie (boudin)"]], "coffre"), stp("debord", "Débord de la tête (mm de chaque côté)", "↔️", 0, 0, 400, 50), CHX_PIEDS("socle"), CHX_TISSU("creme"), CHX_VUE],
+  // « plus » : choix rangés sous « Plus de choix » dans l'écran Mon meuble (moins de boutons pour commencer).
+  opts: [TETE(), CHX_TISSU("creme"), { ...chx("base", "Caisse du lit", [["coffre", "Haute (coffre)"], ["fine", "Fine"], ["boudin", "Arrondie (boudin)"]], "coffre"), plus: true }, { ...stp("debord", "Débord de la tête (mm de chaque côté)", "↔️", 0, 0, 400, 50), plus: true }, { ...CHX_PIEDS("socle"), plus: true }, { ...CHX_VUE, plus: true }],
   build(c, p, o) { litRembourre(c, p, o); } });
 rec({ id: "tete-de-lit", nom: "Tête de lit rembourrée", e: "🛏️", cat: "Chambre", rembourre: true, dims: [180, 120, 8], dimMin: [80, 60, 4], dimLabels: ["Largeur", "Hauteur", "Épaisseur"],
-  opts: [TETE(), CHX_TISSU("creme"), CHX_VUE],
+  opts: [TETE(), CHX_TISSU("creme"), { ...CHX_VUE, plus: true }],
   build(c, p, o) { const S = teteDeLit(c, p.L, p.H, o); fournitures(c, S, "socle"); hw(c, "fixmur", "🔩", "Fixations murales", 1); } });
