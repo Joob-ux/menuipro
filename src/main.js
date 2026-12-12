@@ -1,5 +1,5 @@
 // MenuiPro — interface de l'application
-import {ARTICLES,accessoire,articleLie,prixAccessoire,nouvelArticle,lier,accessoiresSansPrix,normaliserArticles} from "./articles.js";
+import {ARTICLES,accessoire,articleLie,prixAccessoire,nouvelArticle,lier,accessoiresSansPrix,normaliserArticles,FAMILLES_ARTICLES,ARTICLES_COURANTS} from "./articles.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -917,14 +917,25 @@ function renderCatalogue(){
     lie.addEventListener("change",e=>{lier(CAT,a,e.target.value);saveCat();renderCatalogue()});
     let armed=false;const del=el("button",{type:"button",class:"btn"},"🗑️");del.onclick=()=>{if(!armed){armed=true;del.textContent="Sûr ?";return}CAT.articles=CAT.articles.filter(x=>x!==a);saveCat();renderCatalogue()};
     const px=pin(a.prix,v=>a.prix=v);px.setAttribute("aria-label","Prix en francs");
-    return el("div",{class:"art-ligne"+(a.calc?" lie":"")+(+a.prix?"":" sans-prix")},ic,nm,un,el("label",{class:"prix-f"},px," F"),del,lie);
+    // Réglages rares (vendu par, compté par l'appli) rangés derrière un petit bouton, pour garder la ligne simple.
+    const reglages=el("details",{class:"art-reglages"},el("summary",{},"⚙️ "+(un.tagName==="SELECT"?"Vendu par, compté par l'appli":"Compté par l'appli")),
+      ...(un.tagName==="SELECT"?[el("label",{class:"label"},"Vendu par"),un]:[]),lie);
+    return el("div",{class:"art-ligne"+(a.calc?" lie":"")+(+a.prix?"":" sans-prix")},ic,nm,un.tagName==="SELECT"?null:un,el("label",{class:"prix-f"},px," F"),del,reglages);
   }));
   $("persoVide").hidden=CAT.articles.length>0;
   // Accessoires que l'appli compte dans les meubles mais que la quincaillerie n'a pas encore mis en vente.
   const manque=accessoiresSansPrix(CAT).filter(([k])=>!articleLie(CAT,k));
-  $("calcManque").hidden=!manque.length;
   $("calcCompte").textContent=String(manque.length);
-  $("calcListe").replaceChildren(...manque.map(([k,e,l,u])=>el("button",{type:"button",class:"btn calc-ajout",onclick:()=>{CAT.articles.push(nouvelArticle(k,CAT.articles.some(x=>x.id==="std-"+k)?"std-"+k+"-"+Date.now().toString(36):undefined));saveCat();renderCatalogue();const t=$("persoTable").querySelectorAll(".art-ligne input[type=number]");if(t.length)t[t.length-1].focus()}},"➕ "+e+" "+l+" ",el("small",{},"/ "+u))));
+  const ajouter=k=>{CAT.articles.push(nouvelArticle(k,CAT.articles.some(x=>x.id==="std-"+k)?"std-"+k+"-"+Date.now().toString(36):undefined));saveCat();renderCatalogue();const t=$("persoTable").querySelectorAll(".art-ligne input[type=number]");if(t.length)t[t.length-1].focus()};
+  const ajouterCourant=([e,nom,unite])=>{CAT.articles.push({id:"art"+Date.now().toString(36),e,nom,unite,prix:0});saveCat();renderCatalogue();const t=$("persoTable").querySelectorAll(".art-ligne input[type=number]");if(t.length)t[t.length-1].focus()};
+  const tuile=(e,l,u,onclick)=>el("button",{type:"button",class:"btn calc-ajout",onclick},el("span",{class:"e","aria-hidden":"true"},e),l,el("small",{},"/ "+u));
+  const cles=new Set(manque.map(([k])=>k)),groupes=FAMILLES_ARTICLES.map(([id,e,nom,ks])=>[e+" "+nom,ks.filter(k=>cles.has(k)).map(accessoire)]);
+  const rangees=new Set(FAMILLES_ARTICLES.flatMap(f=>f[3]));groupes.push(["📦 Autres",manque.filter(([k])=>!rangees.has(k))]);
+  const noms=new Set(CAT.articles.map(a=>(a.nom||"").trim().toLowerCase())),courants=ARTICLES_COURANTS.filter(([,n])=>!noms.has(n.toLowerCase()));
+  $("calcManque").hidden=!manque.length&&!courants.length;
+  $("calcCompte").textContent=String(manque.length+courants.length);
+  $("calcListe").replaceChildren(...groupes.filter(g=>g[1].length).flatMap(([t,l])=>[el("div",{class:"label"},t+" ("+l.length+")"),el("div",{class:"calc-liste"},...l.map(([k,e,lab,u])=>tuile(e,lab,u,()=>ajouter(k))))]),
+    ...(courants.length?[el("div",{class:"label"},"🛒 Aussi vendus en quincaillerie ("+courants.length+")"),el("div",{class:"calc-liste"},...courants.map(c=>tuile(c[0],c[1],c[2],()=>ajouterCourant(c))))]:[]));
   const ro=!peutModifierPrix();
   $("roBanner").hidden=!ro;
   if(ro)$("roBanner").textContent=ME&&ME.quinc&&!estAdmin()?"🔒 Prix gérés par "+ME.quinc.nom+". Ils se mettent à jour automatiquement ; seule la quincaillerie peut les modifier."

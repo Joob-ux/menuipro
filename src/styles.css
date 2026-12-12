@@ -547,3 +547,10 @@ details.panel.plus>summary h2{margin:0;display:inline}
 .autres-btn{border:2px dashed var(--line);background:transparent;color:var(--ink);border-radius:12px;padding:8px 10px;font:inherit;font-size:15px;font-weight:700;cursor:pointer;min-height:48px}
 details.plus-choix{margin-top:2px}
 .sous-familles{grid-column:1/-1}
+/* Quincaillerie : réglages rares d'un article rangés ; ajout rapide en gros boutons par famille */
+.art-ligne>.art-reglages{grid-column:1/-1;font-size:14px}
+.art-reglages summary{cursor:pointer;color:var(--muted,#666);padding:4px 0}
+.art-reglages[open]{display:grid;gap:6px}
+.calc-manque .label{margin-top:10px;font-weight:700}
+.calc-ajout{display:inline-flex;align-items:center;gap:6px;min-height:48px}
+.calc-ajout .e{font-size:22px}

@@ -60,3 +60,16 @@ describe("Accessoires : prix fixés uniquement par la quincaillerie", () => {
     expect(prixAccessoire(c, "charn")).toBe(1000);
   });
 });
+
+import { FAMILLES_ARTICLES, ARTICLES_COURANTS, accessoire } from "../src/articles.js";
+describe("Familles d'accessoires (écran quincaillerie)", () => {
+  it("chaque accessoire compté par l'appli est dans une seule famille", () => {
+    const toutes = FAMILLES_ARTICLES.flatMap(f => f[3]);
+    expect(new Set(toutes).size).toBe(toutes.length);
+    expect(toutes.filter(k => !accessoire(k))).toEqual([]);
+    expect(ARTICLES.map(a => a[0]).filter(k => !toutes.includes(k))).toEqual([]);
+  });
+  it("articles courants : icône, nom et unité, sans prix", () => {
+    for (const a of ARTICLES_COURANTS) { expect(a).toHaveLength(3); a.forEach(x => expect(typeof x).toBe("string")); }
+  });
+});

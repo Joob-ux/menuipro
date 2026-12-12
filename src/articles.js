@@ -67,3 +67,20 @@ export function normaliserArticles(cat) {
   });
   return change;
 }
+
+/* Familles d'accessoires, pour les montrer en petits groupes (écran « Mes prix » de la quincaillerie). */
+export const FAMILLES_ARTICLES = [
+  ["portes", "🚪", "Portes, poignées, serrures", ["charn", "charnv", "poignees", "cuvettes", "paumelles", "serrure", "espagnolette", "moraillon", "kitfrigo"]],
+  ["tiroirs", "🗄️", "Tiroirs et coulissants", ["coulisses", "rail", "galets", "roulettes"]],
+  ["vis", "🔩", "Vis, clous et fixations", ["vis440", "vis3516", "visbois", "pointes", "chevilles", "boulons", "tourillons", "fixmur", "fixhaut", "equerres", "pattes", "supports", "taquets", "supinv"]],
+  ["bois", "🪵", "Bois, chant, colle, vernis", ["chant", "chant20", "chant40", "pdt", "lattes", "tasseaux", "poutre", "colle", "mastic", "vernis"]],
+  ["rembourrage", "🛋️", "Mousse, tissu, tapisserie", ["mousse", "mousse12", "mousse5", "ouate", "tissu", "toile", "sangles", "agrafes", "colleContact", "boutons"]],
+  ["pieds", "🦵", "Pieds et patins", ["pieds", "piedsreg", "piedsBois", "piedsMetal", "patins"]],
+  ["divers", "💡", "Verre, miroir, lumière, divers", ["verre", "miroir", "led", "tringle", "vasque", "aeration"]]
+];
+// Articles courants en quincaillerie que l'appli ne compte pas dans les meubles : la quincaillerie peut les vendre quand même.
+// [icône, nom, vendu par]
+export const ARTICLES_COURANTS = [
+  ["📄", "Papier de verre", "feuille"], ["🧴", "Diluant", "litre"], ["🧴", "Pâte à bois", "pot"],
+  ["🧴", "Silicone", "cartouche"], ["🖌️", "Pinceau", "pièce"], ["🪚", "Lame de scie", "pièce"]
+];
